@@ -1,30 +1,88 @@
-# Tasker REST API & MCP Server (Agent Guide)
+# Tasker REST API & MCP Server (AI Agent Setup Guide)
 
-Tasker exposes both a **REST API** and a stateless **Streamable HTTP MCP** (JSON-RPC 2.0, `protocolVersion: "2025-03-26"`) directly from its Go PocketBase backend—no separate MCP server process required.
+Tasker exposes a **REST API** and a stateless **Streamable HTTP MCP** server (JSON-RPC 2.0, `protocolVersion: "2025-03-26"`) directly from its Go PocketBase backend—no separate local MCP server process is required.
+
+- **Owner MCP endpoint:** `https://<your-tasker-host>/api/mcp`
+- **Trusted Taskgiver MCP endpoint:** `https://<your-tasker-host>/api/mcp/give/<TOKEN>`
 
 ---
 
-## 1. Owner Access (Your AI Agents)
+## 1. Security First: How to Safely Add API Keys
 
-### Create an API Key
+Never paste a live `tsk_...` API key or `/give/<TOKEN>` URL into an AI chat prompt, public repo, or shared terminal log.
+
+### Safe Setup Workflow (Recommended)
+1. **Generate the key** in **Tasker → Settings → AI Agent API & MCP Access → New API key** (only a SHA-256 hash is stored on the server; the plaintext is shown once).
+2. **Write the config with a placeholder first** (either yourself or via your AI agent):
+   - Put `"Authorization": "Bearer tsk_PASTE_KEY_HERE"` into your local MCP config file.
+3. **Paste the real key directly into the local file** in your editor and save—so the key never enters a chat transcript.
+4. **For shell / `curl` testing**, load the key into an environment variable instead of typing it inline (keeps it out of shell history):
+   - **PowerShell:** `$env:TASKER_API_KEY = Read-Host -MaskInput "Tasker API key"`
+   - **bash / zsh:** `read -rsp "Tasker API key: " TASKER_API_KEY; echo; export TASKER_API_KEY`
+5. **Scope & rotate cleanly:** Use `read` scope for read-only assistants, create one named key per agent (e.g. `antigravity`, `claude`, `muse`), and revoke compromised or unused keys anytime in **Settings → AI Agent API & MCP Access**.
+
+---
+
+## 2. Owner Setup (Your Own AI Agents)
+
+### Step A — Create a Key in Tasker
 1. Open **Tasker → Settings → AI Agent API & MCP Access → New API key**.
-2. Name the key (e.g. `antigravity`, `muse`, `claude`) and pick a scope:
-   - **`write`** (Read & Write): read, create, edit, update status, and soft-delete tasks.
+2. Name the key after the agent (`antigravity`, `claude`, `cursor`, etc.) and pick a scope:
+   - **`write`** (Read & Write): read, create, edit, change status, and soft-delete tasks.
    - **`read`** (Read-Only): read tasks, categories, priority settings, and calendar events only.
-3. Copy the plaintext `tsk_...` key or the generated **MCP JSON config** (only a SHA-256 hash is stored on the server; revoke anytime in Settings).
+3. Copy the generated `tsk_...` key.
 
-### Connect Any MCP Client
+### Step B — Connect Your MCP Client
+
+#### Antigravity (`~/.gemini/config/mcp_config.json`)
+Add `"tasker"` under `mcpServers` with a placeholder, save, then replace `tsk_PASTE_KEY_HERE` locally in your editor:
+```json
+{
+  "mcpServers": {
+    "tasker": {
+      "serverUrl": "https://<your-tasker-host>/api/mcp",
+      "url": "https://<your-tasker-host>/api/mcp",
+      "headers": {
+        "Authorization": "Bearer tsk_PASTE_KEY_HERE"
+      }
+    }
+  }
+}
+```
+Restart or reload Antigravity's MCP servers so the `tasker` tools appear.
+
+#### Cursor / Windsurf / Claude / Generic Streamable HTTP MCP Clients
 ```json
 {
   "mcpServers": {
     "tasker": {
       "url": "https://<your-tasker-host>/api/mcp",
       "headers": {
-        "Authorization": "Bearer tsk_YOUR_KEY_HERE"
+        "Authorization": "Bearer tsk_PASTE_KEY_HERE"
       }
     }
   }
 }
+```
+
+### Step C — Verify Connection (Without Leaking the Key)
+
+**PowerShell:**
+```powershell
+$env:TASKER_API_KEY = Read-Host -MaskInput "Tasker API key"
+Invoke-RestMethod -Method Post -Uri "https://<your-tasker-host>/api/mcp" `
+  -Headers @{ Authorization = "Bearer $env:TASKER_API_KEY" } `
+  -ContentType "application/json" `
+  -Body '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+**bash / zsh:**
+```bash
+read -rsp "Tasker API key: " TASKER_API_KEY; echo
+curl -fsS -X POST "https://<your-tasker-host>/api/mcp" \
+  -H "Authorization: Bearer ${TASKER_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
 ### Owner MCP Tools (`POST /api/mcp`)
@@ -50,35 +108,49 @@ Tasker exposes both a **REST API** and a stateless **Streamable HTTP MCP** (JSON
 - `GET /api/v1/profile` — returns `numImportanceLevels` and custom `priorityLevels` labels
 - `GET /api/v1/events` — synced Google/Outlook calendar events
 
-**Quick `curl` test:**
-```bash
-curl -s -X POST https://<your-tasker-host>/api/mcp \
-  -H "Authorization: Bearer tsk_YOUR_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
-```
-
 ---
 
-## 2. Trusted Taskgiver Access (Other People's AI Agents)
+## 3. Trusted Taskgiver Setup (Other People's AI Agents)
 
-Each person you add under **Settings → Trusted Taskgivers** gets their own revocable token (`/give/{token}`). Click the robot icon (**Copy MCP URL**) to share their scoped MCP endpoint:
+Trusted Taskgivers let another person (and their AI agent) assign tasks to you **without** seeing your private tasks, categories, email ideas, or calendar.
 
+### For the Tasker Owner (Issuing a Link)
+1. Open **Tasker → Settings → Trusted Taskgivers → Add Taskgiver**.
+2. Enter the person's name (e.g. `Alex`). Tasker creates a unique, revocable token for them.
+3. Click the **robot icon (Copy MCP URL)** next to their name and send them `https://<your-tasker-host>/api/mcp/give/<TOKEN>` over a private channel (treat the token URL like a password).
+4. Revoke or delete their entry in **Settings → Trusted Taskgivers** at any time to immediately cut off access.
+
+### For the Taskgiver (Connecting Your AI Agent)
+Add the endpoint to your MCP config file directly in your editor (replace `<TOKEN>` locally—do not paste the live token into chat):
+
+#### Antigravity (`~/.gemini/config/mcp_config.json`)
 ```json
 {
   "mcpServers": {
     "tasker-assign": {
-      "url": "https://<your-tasker-host>/api/mcp/give/<TOKEN>"
+      "serverUrl": "https://<your-tasker-host>/api/mcp/give/PASTE_TOKEN_HERE",
+      "url": "https://<your-tasker-host>/api/mcp/give/PASTE_TOKEN_HERE"
+    }
+  }
+}
+```
+
+#### Cursor / Windsurf / Claude / Generic Streamable HTTP MCP Clients
+```json
+{
+  "mcpServers": {
+    "tasker-assign": {
+      "url": "https://<your-tasker-host>/api/mcp/give/PASTE_TOKEN_HERE"
     }
   }
 }
 ```
 
 ### Taskgiver MCP Tools (`POST /api/mcp/give/{token}`)
-Strictly isolated — zero access to your private tasks, categories, or calendar:
-1. `get_priority_levels` — returns your configured priority count and custom labels.
-2. `create_task_for_user` — assigns a new task (`title`, `description?`, `importance?`, `dueDate?`) tagged with `givenByName`.
-3. `list_my_assigned_tasks` — returns only tasks *that* taskgiver previously assigned and their current status.
+Strictly isolated—zero access to the owner's private tasks, categories, or calendar:
+1. `get_priority_levels` — returns the owner's configured priority count and custom labels so the agent picks the right `importance` (`1..N`).
+2. `create_task_for_user` — assigns a new task (`title`, `description?`, `importance?`, `dueDate?` RFC3339) tagged with `givenByName`.
+3. `list_my_assigned_tasks` — returns **only** tasks previously assigned by this token and their current status.
 
 ### Taskgiver REST Endpoints
 - `GET /api/give/{token}/tasks` — list tasks assigned by this token
