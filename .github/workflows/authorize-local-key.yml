@@ -1,0 +1,21 @@
+name: Authorize Local SSH Public Key (One-Time)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  authorize:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Append local public key to OCI VM
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          OCI_USER: ${{ secrets.OCI_USER }}
+          OCI_SSH_KEY: ${{ secrets.OCI_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$OCI_SSH_KEY" | tr -d '\r' > ~/.ssh/oci_key
+          chmod 600 ~/.ssh/oci_key
+          ssh-keyscan -H "$OCI_HOST" >> ~/.ssh/known_hosts
+          PUB_KEY='ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCN9iSPbgemvJyw6yhK8xKb0MP3Hi6G35tPIt+oTT4XiDzUquvnbYgFqlb/fnao5SUHwkgQ5j5H6Pp6VpKZEhEhPnQKir4A70chtY7P+ZHkqnYK/TTDsDCCExspjPGr+Jkh+rHWjlNwWG/x02frtp+kJTEXSZKDEqb7vK2i843vk0rWi9mI4N01T0OjODeMlsQMVtMd078KSQWjFndpgPuKspKeoulbFCAowmxs9Olkg2QHsBBB36JnlbIWXIkCfiH8HPnLjWF+8LPFT4AaysEhbFpl0pVNASzu3DaYFa7RduCsDnGuZTqnVjQEo0q+cr462eWqqqyLm3FESe6EMMGx'
+          ssh -i ~/.ssh/oci_key "$OCI_USER@$OCI_HOST" "mkdir -p ~/.ssh && (grep -qxF '$PUB_KEY' ~/.ssh/authorized_keys 2>/dev/null || echo '$PUB_KEY' >> ~/.ssh/authorized_keys) && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys && echo AUTHORIZED_OK"
