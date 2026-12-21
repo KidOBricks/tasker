@@ -1130,6 +1130,34 @@ class _TrustedTaskgiversSectionState extends ConsumerState<_TrustedTaskgiversSec
     );
   }
 
+  String _buildTaskgiverAiInstructions(TrustedTaskgiver item) {
+    final configJson = const JsonEncoder.withIndent('  ').convert({
+      'mcpServers': {
+        'tasker-assign': {
+          'serverUrl': item.mcpUrl,
+          'url': item.mcpUrl,
+        },
+      },
+    });
+    return '''You can assign tasks to me in Tasker (either via web form or through your AI agent).
+
+Web form (for humans):
+${item.shareUrl}
+
+AI Agent MCP Endpoint (Streamable HTTP JSON-RPC 2.0):
+${item.mcpUrl}
+
+Setup for your AI agent (Antigravity, Cursor, Windsurf, Claude, etc.):
+1. Add this block to your local MCP config file (e.g. ~/.gemini/config/mcp_config.json) directly in your editor — treat this URL like a password and avoid posting it in public chats or repos:
+
+$configJson
+
+2. Reload your MCP servers. Your AI agent gets 3 isolated tools (zero access to my private tasks or calendar):
+- get_priority_levels — check my priority level labels before assigning
+- create_task_for_user — assign a task (title, description?, importance?, dueDate? RFC3339)
+- list_my_assigned_tasks — check the status of tasks you assigned to me''';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -1222,6 +1250,20 @@ class _TrustedTaskgiversSectionState extends ConsumerState<_TrustedTaskgiversSec
                                     if (context.mounted) {
                                       ScaffoldMessenger.of(context).showSnackBar(
                                         const SnackBar(content: Text('Taskgiver MCP URL copied')),
+                                      );
+                                    }
+                                  },
+                                ),
+                                IconButton(
+                                  tooltip: 'Copy instructions for AI agent',
+                                  icon: const Icon(Icons.description_outlined, size: 18, color: AppColors.primary),
+                                  onPressed: () async {
+                                    await Clipboard.setData(
+                                      ClipboardData(text: _buildTaskgiverAiInstructions(item)),
+                                    );
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text('AI setup instructions copied for ${item.name}')),
                                       );
                                     }
                                   },
@@ -1749,6 +1791,28 @@ class _ApiKeysSectionState extends ConsumerState<_ApiKeysSection> {
     if (created != null && mounted) {
       await _load();
       final mcpJson = const JsonEncoder.withIndent('  ').convert(created.mcpConfig);
+      final safeEndpoint = _mcpUrl.isNotEmpty
+          ? _mcpUrl
+          : ((created.mcpConfig['mcpServers'] as Map?)?['tasker'] as Map?)?['url']?.toString() ?? '';
+      final safePlaceholderJson = const JsonEncoder.withIndent('  ').convert({
+        'mcpServers': {
+          'tasker': {
+            'serverUrl': safeEndpoint,
+            'url': safeEndpoint,
+            'headers': {'Authorization': 'Bearer tsk_PASTE_KEY_HERE'},
+          },
+        },
+      });
+      final ownerInstructions = '''Connect my AI agent to Tasker MCP (Streamable HTTP JSON-RPC 2.0):
+Endpoint: $safeEndpoint
+
+Safe setup (do NOT paste the real API key into chat):
+1. Add this placeholder block to your local MCP config file (e.g. ~/.gemini/config/mcp_config.json):
+
+$safePlaceholderJson
+
+2. Replace tsk_PASTE_KEY_HERE with your key directly in the local file and save.
+3. Reload MCP servers. Available tools: list_tasks, get_task, list_categories, get_priority_settings, list_calendar_events, create_task, update_task, set_task_status, delete_task.''';
       if (!mounted) return;
       await showDialog(
         context: context,
@@ -1783,6 +1847,18 @@ class _ApiKeysSectionState extends ConsumerState<_ApiKeysSection> {
             ),
           ),
           actions: [
+            OutlinedButton.icon(
+              icon: const Icon(Icons.description_outlined, size: 15),
+              label: const Text('Copy instructions'),
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: ownerInstructions));
+                if (ctx.mounted) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(content: Text('Safe AI setup instructions copied (uses key placeholder)')),
+                  );
+                }
+              },
+            ),
             OutlinedButton.icon(
               icon: const Icon(Icons.copy, size: 15),
               label: const Text('Copy MCP JSON'),
