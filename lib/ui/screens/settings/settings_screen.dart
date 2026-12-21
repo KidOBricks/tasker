@@ -1139,23 +1139,26 @@ class _TrustedTaskgiversSectionState extends ConsumerState<_TrustedTaskgiversSec
         },
       },
     });
-    return '''You can assign tasks to me in Tasker (either via web form or through your AI agent).
+    final restUrl = item.mcpUrl.replaceFirst('/api/mcp/give/', '/api/give/') + '/tasks';
+    return '''You can assign tasks to me in Tasker (via web form or through your AI agent).
 
 Web form (for humans):
 ${item.shareUrl}
 
-AI Agent MCP Endpoint (Streamable HTTP JSON-RPC 2.0):
-${item.mcpUrl}
-
-Setup for your AI agent (Antigravity, Cursor, Windsurf, Claude, etc.):
-1. Add this block to your local MCP config file (e.g. ~/.gemini/config/mcp_config.json) directly in your editor — treat this URL like a password and avoid posting it in public chats or repos:
-
+=== Copy this prompt into your AI ===
+Set up Tasker so you can assign tasks to my friend on my behalf.
+1. Add a Streamable HTTP MCP server named "tasker-assign" to my MCP configuration file (e.g. ~/.gemini/config/mcp_config.json, claude_desktop_config.json, or Cursor MCP settings) with:
 $configJson
-
-2. Reload your MCP servers. Your AI agent gets 3 isolated tools (zero access to my private tasks or calendar):
-- get_priority_levels — check my priority level labels before assigning
-- create_task_for_user — assign a task (title, description?, importance?, dueDate? RFC3339)
-- list_my_assigned_tasks — check the status of tasks you assigned to me''';
+   (Treat this URL like a secret — do not commit it to public repos.)
+2. Verify the connection by sending a JSON-RPC 2.0 POST to ${item.mcpUrl} with {"jsonrpc":"2.0","id":1,"method":"tools/list"} and confirm these 3 isolated tools are available:
+   - get_priority_levels (check their custom priority level names before assigning)
+   - create_task_for_user (assign a task: title, description?, importance? 1..5, dueDate? RFC3339)
+   - list_my_assigned_tasks (check status of tasks I assigned)
+3. If your environment does not support MCP servers, save this REST fallback instead:
+   - POST $restUrl with JSON {"title":"...","description":"...","importance":3,"dueDate":"..."}
+   - GET $restUrl to check status of tasks I assigned
+4. Tell me once it is connected and ready.
+=== End of AI prompt ===''';
   }
 
   @override
@@ -1729,6 +1732,33 @@ class _ApiKeysSectionState extends ConsumerState<_ApiKeysSection> {
     }
   }
 
+  String _buildOwnerAiPrompt(String endpoint) {
+    final mcpEndpoint = endpoint.isNotEmpty ? endpoint : 'https://<your-tasker-host>/api/mcp';
+    final restBase = mcpEndpoint.replaceFirst(RegExp(r'/api/mcp/?$'), '/api/v1');
+    final safePlaceholderJson = const JsonEncoder.withIndent('  ').convert({
+      'mcpServers': {
+        'tasker': {
+          'serverUrl': mcpEndpoint,
+          'url': mcpEndpoint,
+          'headers': {'Authorization': 'Bearer tsk_PASTE_KEY_HERE'},
+        },
+      },
+    });
+    return '''=== Copy this prompt into your AI (Owner Read/Write Access) ===
+Connect yourself to my Tasker app so you can read, create, update, and complete my tasks (and read my categories, priority settings, and calendar events).
+1. Do NOT ask me to paste my API key into chat. Instead, add this placeholder entry to my local MCP config file (e.g. ~/.gemini/config/mcp_config.json, Cursor, Windsurf, Claude, or your agent config):
+$safePlaceholderJson
+2. Tell me the exact file path and line number so I can paste my tsk_... key locally in place of tsk_PASTE_KEY_HERE (keeping the "Bearer " prefix) and save.
+3. Once I confirm it is saved, verify the connection WITHOUT printing my key by calling JSON-RPC 2.0 POST $mcpEndpoint with {"jsonrpc":"2.0","id":1,"method":"tools/list"} and confirm all 9 tools are live:
+   - Read: list_tasks, get_task, list_categories, get_priority_settings, list_calendar_events
+   - Write: create_task, update_task, set_task_status, delete_task
+4. If your runtime does not support MCP, use the REST API with header "Authorization: Bearer \$TASKER_API_KEY" (loaded from env/secrets, never hardcoded):
+   - GET/POST $restBase/tasks, PATCH/DELETE $restBase/tasks/{id}
+   - GET $restBase/categories, $restBase/profile, $restBase/events
+5. Confirm when everything is verified and ready to use.
+=== End of AI prompt ===''';
+  }
+
   Future<void> _createKey() async {
     final nameCtrl = TextEditingController();
     String scope = 'write';
@@ -1794,25 +1824,7 @@ class _ApiKeysSectionState extends ConsumerState<_ApiKeysSection> {
       final safeEndpoint = _mcpUrl.isNotEmpty
           ? _mcpUrl
           : ((created.mcpConfig['mcpServers'] as Map?)?['tasker'] as Map?)?['url']?.toString() ?? '';
-      final safePlaceholderJson = const JsonEncoder.withIndent('  ').convert({
-        'mcpServers': {
-          'tasker': {
-            'serverUrl': safeEndpoint,
-            'url': safeEndpoint,
-            'headers': {'Authorization': 'Bearer tsk_PASTE_KEY_HERE'},
-          },
-        },
-      });
-      final ownerInstructions = '''Connect my AI agent to Tasker MCP (Streamable HTTP JSON-RPC 2.0):
-Endpoint: $safeEndpoint
-
-Safe setup (do NOT paste the real API key into chat):
-1. Add this placeholder block to your local MCP config file (e.g. ~/.gemini/config/mcp_config.json):
-
-$safePlaceholderJson
-
-2. Replace tsk_PASTE_KEY_HERE with your key directly in the local file and save.
-3. Reload MCP servers. Available tools: list_tasks, get_task, list_categories, get_priority_settings, list_calendar_events, create_task, update_task, set_task_status, delete_task.''';
+      final ownerInstructions = _buildOwnerAiPrompt(safeEndpoint);
       if (!mounted) return;
       await showDialog(
         context: context,
@@ -1849,12 +1861,12 @@ $safePlaceholderJson
           actions: [
             OutlinedButton.icon(
               icon: const Icon(Icons.description_outlined, size: 15),
-              label: const Text('Copy instructions'),
+              label: const Text('Copy AI prompt'),
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: ownerInstructions));
                 if (ctx.mounted) {
                   ScaffoldMessenger.of(ctx).showSnackBar(
-                    const SnackBar(content: Text('Safe AI setup instructions copied (uses key placeholder)')),
+                    const SnackBar(content: Text('Safe AI setup prompt copied (uses key placeholder)')),
                   );
                 }
               },
@@ -1884,17 +1896,38 @@ $safePlaceholderJson
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
           children: [
             const Text(
               'AI Agent API & MCP Access',
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.textPrimary),
             ),
-            OutlinedButton.icon(
-              onPressed: _createKey,
-              icon: const Icon(Icons.key_outlined, size: 16),
-              label: const Text('New API key'),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: _buildOwnerAiPrompt(_mcpUrl)));
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Safe AI setup prompt copied (uses key placeholder)')),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.description_outlined, size: 16),
+                  label: const Text('Copy AI prompt'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _createKey,
+                  icon: const Icon(Icons.key_outlined, size: 16),
+                  label: const Text('New API key'),
+                ),
+              ],
             ),
           ],
         ),
