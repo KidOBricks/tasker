@@ -16,22 +16,37 @@ class _WheelScrollBehavior extends MaterialScrollBehavior {
 }
 
 /// Opens a 2-part scroller wheel dialog (numbers on the left, units on the right).
+/// If [onSwitchToAbsolute] is provided, renders a corner button to switch to exact date/time picking.
 Future<EscalationWindow?> showDurationWheelPicker(
   BuildContext context, {
   required String title,
   required EscalationWindow initial,
+  VoidCallback? onSwitchToAbsolute,
+  String absoluteButtonLabel = 'Exact time',
 }) {
   return showDialog<EscalationWindow>(
     context: context,
-    builder: (_) => _DurationWheelDialog(title: title, initial: initial),
+    builder: (_) => _DurationWheelDialog(
+      title: title,
+      initial: initial,
+      onSwitchToAbsolute: onSwitchToAbsolute,
+      absoluteButtonLabel: absoluteButtonLabel,
+    ),
   );
 }
 
 class _DurationWheelDialog extends StatefulWidget {
   final String title;
   final EscalationWindow initial;
+  final VoidCallback? onSwitchToAbsolute;
+  final String absoluteButtonLabel;
 
-  const _DurationWheelDialog({required this.title, required this.initial});
+  const _DurationWheelDialog({
+    required this.title,
+    required this.initial,
+    this.onSwitchToAbsolute,
+    this.absoluteButtonLabel = 'Exact time',
+  });
 
   @override
   State<_DurationWheelDialog> createState() => _DurationWheelDialogState();
@@ -95,7 +110,22 @@ class _DurationWheelDialogState extends State<_DurationWheelDialog> {
     final maxVal = _maxForUnit(_unit);
 
     return AlertDialog(
-      title: Text(widget.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(widget.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          ),
+          if (widget.onSwitchToAbsolute != null)
+            TextButton.icon(
+              onPressed: () {
+                Navigator.of(context).pop();
+                widget.onSwitchToAbsolute!();
+              },
+              icon: const Icon(Icons.event_outlined, size: 15),
+              label: Text(widget.absoluteButtonLabel, style: const TextStyle(fontSize: 12)),
+            ),
+        ],
+      ),
       content: SizedBox(
         width: 280,
         height: 200,

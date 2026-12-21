@@ -39,6 +39,7 @@ type EmailMessageDTO struct {
 	Subject    string
 	Snippet    string
 	ReceivedAt time.Time
+	Headers    map[string]string
 }
 
 type ProviderEndpoints struct {
@@ -216,7 +217,8 @@ func FetchGoogleCalendarEvents(ctx context.Context, client *http.Client, baseURL
 }
 
 func FetchGmailUnreadMessages(ctx context.Context, client *http.Client, baseURL, accessToken string) ([]EmailMessageDTO, error) {
-	listURL := fmt.Sprintf("%s/gmail/v1/users/me/messages?maxResults=10&q=%s", baseURL, url.QueryEscape("is:unread"))
+	q := "is:unread category:primary -category:promotions -category:social -category:updates -category:forums"
+	listURL := fmt.Sprintf("%s/gmail/v1/users/me/messages?maxResults=15&q=%s", baseURL, url.QueryEscape(q))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, listURL, nil)
 	if err != nil {
 		return nil, err
@@ -248,7 +250,11 @@ func FetchGmailUnreadMessages(ctx context.Context, client *http.Client, baseURL,
 		if i >= 8 {
 			break
 		}
-		msgURL := fmt.Sprintf("%s/gmail/v1/users/me/messages/%s?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date", baseURL, url.PathEscape(m.ID))
+		msgURL := fmt.Sprintf(
+			"%s/gmail/v1/users/me/messages/%s?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date&metadataHeaders=List-Unsubscribe&metadataHeaders=Precedence&metadataHeaders=Auto-Submitted",
+			baseURL,
+			url.PathEscape(m.ID),
+		)
 		mReq, err := http.NewRequestWithContext(ctx, http.MethodGet, msgURL, nil)
 		if err != nil {
 			continue
@@ -280,8 +286,11 @@ func FetchGmailUnreadMessages(ctx context.Context, client *http.Client, baseURL,
 		sender := "Unknown Sender"
 		subject := "No Subject"
 		receivedAt := time.Now().UTC()
+		headers := make(map[string]string, len(msgData.Payload.Headers))
 		for _, h := range msgData.Payload.Headers {
-			switch strings.ToLower(h.Name) {
+			key := strings.ToLower(h.Name)
+			headers[key] = h.Value
+			switch key {
 			case "from":
 				sender = h.Value
 			case "subject":
@@ -299,6 +308,7 @@ func FetchGmailUnreadMessages(ctx context.Context, client *http.Client, baseURL,
 			Subject:    subject,
 			Snippet:    msgData.Snippet,
 			ReceivedAt: receivedAt,
+			Headers:    headers,
 		})
 	}
 	return results, nil

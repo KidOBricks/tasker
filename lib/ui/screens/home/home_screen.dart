@@ -34,6 +34,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void _openAddEditDialog({TaskItem? task}) {
     final categories = ref.read(categoriesProvider);
     final profile = ref.read(profileProvider);
+    final activeCategoryId = ref.read(activeCategoryTabProvider);
 
     showDialog(
       context: context,
@@ -42,6 +43,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         categories: categories,
         numImportanceLevels: profile.numImportanceLevels,
         customLevelNames: profile.levelNames,
+        profile: profile,
+        initialCategoryId: task == null ? activeCategoryId : null,
         onSave: ({
           required String title,
           String? description,
@@ -305,16 +308,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  Color _getLevelColor(int level) {
-    if (level >= 3) return AppColors.level3;
-    if (level == 2) return AppColors.level2;
-    return AppColors.level1;
+  Color _getLevelColor(int level, int totalLevels) {
+    return AppColors.forPriorityLevel(level, totalLevels: totalLevels);
   }
 
-  IconData _getLevelIcon(int level) {
-    if (level >= 3) return Icons.priority_high;
-    if (level == 2) return Icons.drag_handle;
-    return Icons.arrow_downward;
+  IconData _getLevelIcon(int level, int totalLevels) {
+    return AppColors.iconForPriorityLevel(level, totalLevels: totalLevels);
   }
 
   @override
@@ -325,7 +324,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final profile = ref.watch(profileProvider);
     final history = ref.watch(taskHistoryProvider);
     final isWide = MediaQuery.of(context).size.width >= 840;
+    final isCompactMobile = MediaQuery.of(context).size.width < 600;
     final pagePad = isWide ? 24.0 : 16.0;
+    final pillHeight = isCompactMobile ? 44.0 : 34.0;
 
     return Scaffold(
       body: Column(
@@ -351,20 +352,35 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ),
                       ),
                       const Spacer(),
-                      OutlinedButton.icon(
-                        onPressed: _openBulkAddDialog,
-                        icon: const Icon(Icons.playlist_add, size: 16, color: AppColors.textSecondary),
-                        label: const Text('Bulk add', style: TextStyle(fontSize: 13)),
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton.icon(
-                        onPressed: _showHistoryDialog,
-                        icon: const Icon(Icons.history, size: 16, color: AppColors.textSecondary),
-                        label: Text(
-                          history.isNotEmpty ? 'History (${history.length})' : 'History',
-                          style: const TextStyle(fontSize: 13),
+                      if (isCompactMobile) ...[
+                        IconButton(
+                          tooltip: 'Bulk add',
+                          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                          onPressed: _openBulkAddDialog,
+                          icon: const Icon(Icons.playlist_add, size: 20, color: AppColors.textSecondary),
                         ),
-                      ),
+                        IconButton(
+                          tooltip: history.isNotEmpty ? 'History (${history.length})' : 'History',
+                          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                          onPressed: _showHistoryDialog,
+                          icon: const Icon(Icons.history, size: 20, color: AppColors.textSecondary),
+                        ),
+                      ] else ...[
+                        OutlinedButton.icon(
+                          onPressed: _openBulkAddDialog,
+                          icon: const Icon(Icons.playlist_add, size: 16, color: AppColors.textSecondary),
+                          label: const Text('Bulk add', style: TextStyle(fontSize: 13)),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton.icon(
+                          onPressed: _showHistoryDialog,
+                          icon: const Icon(Icons.history, size: 16, color: AppColors.textSecondary),
+                          label: Text(
+                            history.isNotEmpty ? 'History (${history.length})' : 'History',
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -382,7 +398,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               child: AnimatedContainer(
                                 duration: AppTheme.fastDuration,
                                 curve: AppTheme.motionCurve,
-                                height: 32,
+                                height: pillHeight,
                                 padding: const EdgeInsets.symmetric(horizontal: 12),
                                 decoration: BoxDecoration(
                                   color: isSelected ? AppColors.surfaceLight : AppColors.surface,
@@ -421,7 +437,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           borderRadius: BorderRadius.circular(8),
                           onTap: _promptCreateCategory,
                           child: Container(
-                            height: 32,
+                            height: pillHeight,
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             decoration: BoxDecoration(
                               color: Colors.transparent,
@@ -507,12 +523,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     _buildAccordionSection(
                       title: profile.getLevelName(lvl),
                       count: (sectioned.levelTasks[lvl] ?? const []).length,
-                      accentColor: _getLevelColor(lvl),
-                      icon: _getLevelIcon(lvl),
+                      accentColor: _getLevelColor(lvl, profile.numImportanceLevels),
+                      icon: _getLevelIcon(lvl, profile.numImportanceLevels),
                       isExpanded: _isLevelExpanded(lvl),
                       onToggle: () => _toggleLevelExpanded(lvl),
                       tasks: sectioned.levelTasks[lvl] ?? const [],
                       categories: categories,
+                      totalImportanceLevels: profile.numImportanceLevels,
                     ),
 
                   if (sectioned.overdueTasks.isEmpty &&
@@ -566,6 +583,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     required VoidCallback onToggle,
     required List<TaskItem> tasks,
     required List<CategoryItem> categories,
+    int totalImportanceLevels = 3,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -622,6 +640,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       return TaskItemTile(
                         task: task,
                         categories: categories,
+                        totalImportanceLevels: totalImportanceLevels,
                         onTap: () => _openAddEditDialog(task: task),
                         onToggleComplete: () => ref.read(tasksProvider.notifier).markCompleted(task.id),
                         onToggleInProgress: () => _toggleInProgressWithGuard(task.id),

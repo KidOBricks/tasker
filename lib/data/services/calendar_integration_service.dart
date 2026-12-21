@@ -11,6 +11,7 @@ class ExternalCalendarEvent {
   final String? pbId;
   final String title;
   final String source; // 'google' | 'outlook'
+  final String? calendarName;
   final DateTime startTime;
   final DateTime endTime;
   final String location;
@@ -24,6 +25,7 @@ class ExternalCalendarEvent {
     this.pbId,
     required this.title,
     required this.source,
+    this.calendarName,
     required this.startTime,
     required this.endTime,
     required this.location,
@@ -38,6 +40,7 @@ class ExternalCalendarEvent {
         pbId: pbId,
         title: title,
         source: source,
+        calendarName: calendarName,
         startTime: startTime,
         endTime: endTime,
         location: location,
@@ -49,25 +52,39 @@ class ExternalCalendarEvent {
 }
 
 class ConnectedAccountInfo {
+  final String id;
   final String provider; // 'google' | 'microsoft'
   final String email;
   final String displayName;
   final bool isConnected;
+  final bool syncCalendar;
+  final bool syncEmail;
+  final List<String> selectedCalendarIds;
   final DateTime? lastSyncedAt;
 
   const ConnectedAccountInfo({
+    this.id = '',
     required this.provider,
     required this.email,
     required this.displayName,
     required this.isConnected,
+    this.syncCalendar = true,
+    this.syncEmail = true,
+    this.selectedCalendarIds = const ['primary'],
     this.lastSyncedAt,
   });
 
   factory ConnectedAccountInfo.fromJson(Map<String, dynamic> json) => ConnectedAccountInfo(
+        id: json['id']?.toString() ?? '',
         provider: json['provider'] as String? ?? '',
         email: json['email'] as String? ?? '',
         displayName: json['displayName'] as String? ?? '',
         isConnected: json['isConnected'] == true,
+        syncCalendar: json['syncCalendar'] != false,
+        syncEmail: json['syncEmail'] != false,
+        selectedCalendarIds: json['selectedCalendarIds'] is List
+            ? List<String>.from((json['selectedCalendarIds'] as List).map((e) => e.toString()))
+            : const ['primary'],
         lastSyncedAt: json['lastSyncedAt'] != null && (json['lastSyncedAt'] as String).isNotEmpty
             ? DateTime.tryParse(json['lastSyncedAt'] as String)
             : null,
@@ -135,16 +152,63 @@ class TrustedTaskgiver {
     this.isActive = true,
     required this.shareUrl,
   });
+
+  String get mcpUrl => shareUrl.replaceFirst('/give/', '/api/mcp/give/');
+}
+
+class ApiKeyInfo {
+  final String id;
+  final String name;
+  final String keyPrefix;
+  final String scope; // 'read' | 'write'
+  final String lastUsedAt;
+  final String revokedAt;
+
+  const ApiKeyInfo({
+    required this.id,
+    required this.name,
+    required this.keyPrefix,
+    required this.scope,
+    this.lastUsedAt = '',
+    this.revokedAt = '',
+  });
+
+  bool get isRevoked => revokedAt.isNotEmpty;
+
+  factory ApiKeyInfo.fromJson(Map<String, dynamic> json) => ApiKeyInfo(
+        id: json['id']?.toString() ?? '',
+        name: json['name']?.toString() ?? '',
+        keyPrefix: json['keyPrefix']?.toString() ?? '',
+        scope: json['scope']?.toString() ?? 'write',
+        lastUsedAt: json['lastUsedAt']?.toString() ?? '',
+        revokedAt: json['revokedAt']?.toString() ?? '',
+      );
+}
+
+class CreatedApiKey {
+  final ApiKeyInfo key;
+  final String plaintext;
+  final String mcpUrl;
+  final Map<String, dynamic> mcpConfig;
+
+  const CreatedApiKey({
+    required this.key,
+    required this.plaintext,
+    required this.mcpUrl,
+    required this.mcpConfig,
+  });
 }
 
 class IntegrationsStatusSnapshot {
   final ConnectedAccountInfo? google;
+  final List<ConnectedAccountInfo> googleAccounts;
   final ConnectedAccountInfo? microsoft;
   final bool googleConfigured;
   final bool microsoftConfigured;
 
   const IntegrationsStatusSnapshot({
     this.google,
+    this.googleAccounts = const [],
     this.microsoft,
     this.googleConfigured = false,
     this.microsoftConfigured = false,
@@ -168,10 +232,21 @@ class CalendarIntegrationService {
           : const <String, dynamic>{};
 
       final gRaw = resp['google'];
+      final gListRaw = resp['googleAccounts'];
       final mRaw = resp['microsoft'];
 
+      final googleAccounts = gListRaw is List
+          ? gListRaw
+              .whereType<Map>()
+              .map((m) => ConnectedAccountInfo.fromJson(Map<String, dynamic>.from(m)))
+              .toList()
+          : (gRaw is Map
+              ? [ConnectedAccountInfo.fromJson(Map<String, dynamic>.from(gRaw))]
+              : const <ConnectedAccountInfo>[]);
+
       return IntegrationsStatusSnapshot(
-        google: gRaw is Map ? ConnectedAccountInfo.fromJson(Map<String, dynamic>.from(gRaw)) : null,
+        google: googleAccounts.isNotEmpty ? googleAccounts.first : null,
+        googleAccounts: googleAccounts,
         microsoft: mRaw is Map ? ConnectedAccountInfo.fromJson(Map<String, dynamic>.from(mRaw)) : null,
         googleConfigured: configured['google'] == true,
         microsoftConfigured: configured['microsoft'] == true,
@@ -208,6 +283,70 @@ class CalendarIntegrationService {
 
   Future<void> disconnectAccount(String provider) async {
     await _pb.send('/api/integrations/$provider', method: 'DELETE');
+  }
+
+  Future<void> disconnectAccountById(String accountId) async {
+    await _pb.send('/api/integrations/accounts/$accountId', method: 'DELETE');
+  }
+
+  Future<void> updateConnectedAccount(
+    String accountId, {
+    bool? syncCalendar,
+    bool? syncEmail,
+    List<String>? calendarIds,
+  }) async {
+    final body = <String, dynamic>{};
+    if (syncCalendar != null) body['syncCalendar'] = syncCalendar;
+    if (syncEmail != null) body['syncEmail'] = syncEmail;
+    if (calendarIds != null) body['calendarIds'] = calendarIds;
+    await _pb.send('/api/integrations/accounts/$accountId', method: 'PATCH', body: body);
+  }
+
+  Future<List<GoogleCalendarInfo>> fetchAccountCalendars(String accountId) async {
+    if (!_pb.authStore.isValid) return const [];
+    final resp = await _pb.send<Map<String, dynamic>>(
+      '/api/integrations/accounts/$accountId/calendars',
+      method: 'GET',
+    );
+    final raw = resp['calendars'];
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((m) => GoogleCalendarInfo.fromJson(Map<String, dynamic>.from(m)))
+        .toList();
+  }
+
+  Future<({List<ApiKeyInfo> keys, String mcpUrl})> listApiKeys() async {
+    if (!_pb.authStore.isValid) {
+      return (keys: const <ApiKeyInfo>[], mcpUrl: '${_pb.baseURL.replaceAll(RegExp(r'/+$'), '')}/api/mcp');
+    }
+    final resp = await _pb.send<Map<String, dynamic>>('/api/v1/keys', method: 'GET');
+    final raw = resp['keys'];
+    final keys = raw is List
+        ? raw.whereType<Map>().map((m) => ApiKeyInfo.fromJson(Map<String, dynamic>.from(m))).toList()
+        : const <ApiKeyInfo>[];
+    final mcpUrl = resp['mcpUrl']?.toString() ?? '${_pb.baseURL.replaceAll(RegExp(r'/+$'), '')}/api/mcp';
+    return (keys: keys, mcpUrl: mcpUrl);
+  }
+
+  Future<CreatedApiKey> createApiKey({required String name, String scope = 'write'}) async {
+    final resp = await _pb.send<Map<String, dynamic>>(
+      '/api/v1/keys',
+      method: 'POST',
+      body: {'name': name.trim(), 'scope': scope},
+    );
+    return CreatedApiKey(
+      key: ApiKeyInfo.fromJson(resp),
+      plaintext: resp['apiKey']?.toString() ?? '',
+      mcpUrl: resp['mcpUrl']?.toString() ?? '',
+      mcpConfig: resp['mcpConfig'] is Map
+          ? Map<String, dynamic>.from(resp['mcpConfig'] as Map)
+          : const {},
+    );
+  }
+
+  Future<void> revokeApiKey(String id) async {
+    await _pb.send('/api/v1/keys/$id', method: 'DELETE');
   }
 
   Future<void> triggerServerSync() async {

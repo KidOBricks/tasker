@@ -1,29 +1,23 @@
 # STATE (handoff)
-Updated: 2026-11-23. Read `AGENTS.md`, `tasker/AGENTS.md`, `tasker/docs/history-and-plan.md` first.
+Updated: 2026-12-21. Read `AGENTS.md`, `tasker/AGENTS.md`, `tasker/docs/history-and-plan.md`, and `tasker/DESIGN.md` first.
 
 ## Current Goal
-Finish and deploy **tasker** (Flutter + self-hosted PocketBase/Drift). Keep **dish-calendar-sync** (DISH shifts -> Google Calendar/.ics) running as is.
+Tasker overhaul implemented locally (core priority/category fixes, Impeccable Warm Graphite polish, visual Day/Week/Month Calendar grid, multi-account Google sync + strict spam filter, Owner & Taskgiver REST API + Streamable HTTP MCP). Remaining: run `deploy/tailscale-funnel-setup.sh` on the OCI VM and confirm deleting the 5 unused Docker files. Keep **dish-calendar-sync** running as is.
 
 ## Key Decisions & Constraints
-- Stack: Flutter client with Drift offline sync. Go PocketBase backend in `tasker/backend/`. Deployed on an OCI Always Free ARM VM behind Caddy and sslip.io. PR #1 is merged into `main`.
-- Design: Warm Graphite UI. Dynamic priority escalation. Soft-delete tombstones for sync (`docs/bug-diagnosis-and-fixes.md`).
-- Last tasker commit `ff0590f` (19 Nov, branch `main`) fixed delete sync, the priority reindex/wheel, and taskgiver priority levels. It was not manually re-verified after that commit.
-- Notifications (closed-app Android alarms, Windows tray) landed 18 Nov.
+- Stack: Flutter client (Drift offline sync) + Go PocketBase backend (`tasker/backend/`), deployed via systemd on OCI ARM64 (Docker rollout dropped 2026-12-21).
+- Networking: Switching from `sslip.io` (blocked by university DNS) to **Tailscale Funnel** (`https://tasker.<tailnet>.ts.net`) via `deploy/tailscale-funnel-setup.sh`.
+- Design: Warm Graphite (`DESIGN.md`), WCAG AA muted text (`#9B968E`), distinct 5-level priority colors/icons, 44–48px mobile touch targets, Reduce Motion honored, account chrome in Settings only.
+- Multi-account: Unlimited Google accounts (per-account Calendar/sub-calendar & Gmail toggles; `idx_oauth_user_provider_email`), Outlook single-account Calendar-only.
+- Email spam filter: Gmail `category:primary` only, `IsLikelyNoiseEmail` pre-filter (`List-Unsubscribe`, bulk, marketing `noreply`, OTPs, shipping, user `ignoredEmailSenders`), strict LLM `isActionable` gate with no heuristic spam fallback.
+- API & MCP: Zero-dep Go JSON-RPC 2.0 Streamable HTTP MCP (`/api/mcp` with named hashed `read`/`write` keys `tsk_...`, `/api/mcp/give/{token}` strictly 3 tools) + `/api/v1/*` REST API.
 - Secrets live in `/opt/tasker/.env` and local `.env`. Never commit them.
-- The workspace root is not a git repo. `tasker/` and `dish-calendar-sync/` are separate repos.
 
 ## Files Modified
-- This session: only this `STATE.md` (created).
-- Recent tasker work: `lib/ui/screens/settings/settings_screen.dart`, `lib/domain/models/user_profile.dart`, `lib/state/app_state.dart`, `lib/data/services/database_service.dart`, `backend/internal/integrations/taskgivers.go`.
-- The tasker git tree was clean as of 23 Nov.
-
-## Verified vs. Open (code grep only; tests not run)
-- Done in `ff0590f`: delete-sync fix, `SyncStatus.error` and red warning in `adaptive_scaffold.dart`, `DurationWheelDialog` (`lib/ui/widgets/duration_wheel_picker.dart`), priority Save and reindex, taskgiver levels. `history-and-plan.md` still lists these as open, so update it.
-- Open, no code found:
-  - Gmail multi-account and spam filtering
-  - Calendar page: day-grouped agenda and Day/Week/Month toggle
-  - `All` category fix, unconfirmed
-- Not confirmed: calendar-to-task edit and due-time picker; the "Connected Calendars" section is gone from `lib`, so that may be done.
+- **Backend (Go)**: `backend/internal/schema/bootstrap.go`, `backend/internal/llm/extractor.go`, `backend/internal/llm/extractor_test.go`, `backend/internal/integrations/providers.go`, `backend/internal/integrations/service.go`, `backend/internal/integrations/agent_api.go` (new), `backend/internal/integrations/agent_api_test.go` (new).
+- **Frontend (Flutter)**: `lib/domain/models/user_profile.dart`, `lib/domain/engine/priority_engine.dart`, `lib/data/services/database_service.dart`, `lib/data/services/calendar_integration_service.dart`, `lib/state/app_state.dart`, `lib/state/integration_state.dart`, `lib/ui/theme/app_theme.dart`, `lib/ui/widgets/duration_wheel_picker.dart`, `lib/ui/widgets/celebration_confetti.dart`, `lib/ui/screens/home/home_screen.dart`, `lib/ui/screens/home/widgets/add_edit_task_dialog.dart`, `lib/ui/screens/home/widgets/task_item_tile.dart`, `lib/ui/screens/calendar/calendar_screen.dart`, `lib/ui/screens/ideas/ideas_screen.dart`, `lib/ui/screens/settings/settings_screen.dart`, `test/unit/overhaul_fixes_test.dart` (new).
+- **Docs & Deploy**: `DESIGN.md` (new), `deploy/tailscale-funnel-setup.sh` (new), `docs/history-and-plan.md`, `STATE.md`.
 
 ## Immediate Next Step
-Run `flutter analyze` and `flutter test` in `tasker/`, then `go test ./...` in `tasker/backend`. Then build the Calendar day-grouped agenda and Day/Week/Month toggle.
+1. SSH into the OCI VM and run `sudo bash deploy/tailscale-funnel-setup.sh` (then update OAuth callback URLs & CI `TASKER_API_URL` to the `ts.net` URL).
+2. Confirm deleting the 5 leftover untracked Docker files (`tasker/.dockerignore`, `deploy/Dockerfile`, `deploy/docker-compose.yml`, `deploy/Caddyfile.container.template`, `deploy/docker-rollout.md`).

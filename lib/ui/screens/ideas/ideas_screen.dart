@@ -57,6 +57,7 @@ class IdeasScreen extends ConsumerWidget {
         categories: categories,
         numImportanceLevels: profile.numImportanceLevels,
         customLevelNames: profile.levelNames,
+        profile: profile,
         onSave: ({
           required String title,
           String? description,
@@ -166,51 +167,30 @@ class IdeasScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 16),
 
-          // Connection status card
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: isGmailConnected ? AppColors.inProgress : AppColors.textMuted,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          isGmailConnected
-                              ? 'Gmail connected (${accounts.google?.email.isNotEmpty == true ? accounts.google!.email : "Active"})'
-                              : 'Gmail disconnected',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w500,
-                            fontSize: 14,
-                            color: AppColors.textPrimary,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          isGmailConnected
-                              ? 'Scans unread messages for deadlines and suggested tasks'
-                              : 'Connect your Google account to extract tasks from unread mail',
-                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+          // Compact 1-line inbox status strip (full account management lives in Settings)
+          Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: isGmailConnected ? AppColors.inProgress : AppColors.textMuted,
+                  shape: BoxShape.circle,
+                ),
               ),
-            ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  isGmailConnected
+                      ? '${accounts.googleAccounts.where((a) => a.syncEmail).length.clamp(1, 99)} Google inbox${accounts.googleAccounts.where((a) => a.syncEmail).length > 1 ? "es" : ""} active • Primary-only spam filter on'
+                      : 'No Gmail inbox connected — connect in Settings to scan primary mail',
+                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
 
           if (suggestions.isEmpty)
             Container(
@@ -298,19 +278,40 @@ class IdeasScreen extends ConsumerWidget {
                           style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
                         ),
                         const SizedBox(height: 16),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
+                        Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 8,
+                          runSpacing: 8,
                           children: [
+                            if (suggestion.emailSender.isNotEmpty)
+                              TextButton.icon(
+                                onPressed: () async {
+                                  final sender = suggestion.emailSender;
+                                  await ref.read(profileProvider.notifier).addIgnoredEmailSender(sender);
+                                  final matching = ref
+                                      .read(ideasProvider)
+                                      .where((s) => s.emailSender.toLowerCase() == sender.toLowerCase())
+                                      .toList();
+                                  for (final m in matching) {
+                                    await ref.read(ideasProvider.notifier).dismissSuggestion(m);
+                                  }
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text('Blocked future suggestions from $sender')),
+                                    );
+                                  }
+                                },
+                                icon: const Icon(Icons.block, size: 14, color: AppColors.textMuted),
+                                label: const Text('Block sender', style: TextStyle(fontSize: 12)),
+                              ),
                             TextButton(
                               onPressed: () => ref.read(ideasProvider.notifier).dismissSuggestion(suggestion),
                               child: const Text('Dismiss'),
                             ),
-                            const SizedBox(width: 8),
                             OutlinedButton(
                               onPressed: () => _editAndAccept(context, ref, suggestion),
                               child: const Text('Edit'),
                             ),
-                            const SizedBox(width: 8),
                             ElevatedButton(
                               onPressed: () => _acceptSuggestion(context, ref, suggestion),
                               child: const Text('Add task'),

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -168,11 +169,18 @@ class SettingsScreen extends ConsumerWidget {
     }
   }
 
-  Future<void> _showGoogleCalendarsDialog(BuildContext context, WidgetRef ref) async {
+  Future<void> _showGoogleCalendarsDialog(
+    BuildContext context,
+    WidgetRef ref, {
+    String? accountId,
+    String? accountEmail,
+  }) async {
     final calSvc = ref.read(calendarIntegrationServiceProvider);
     List<GoogleCalendarInfo> calendars;
     try {
-      calendars = await calSvc.fetchGoogleCalendars();
+      calendars = accountId != null && accountId.isNotEmpty
+          ? await calSvc.fetchAccountCalendars(accountId)
+          : await calSvc.fetchGoogleCalendars();
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -193,7 +201,11 @@ class SettingsScreen extends ConsumerWidget {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Select Google Calendars'),
+          title: Text(
+            accountEmail != null && accountEmail.isNotEmpty
+                ? 'Calendars ($accountEmail)'
+                : 'Select Google Calendars',
+          ),
           content: SizedBox(
             width: 420,
             child: calendars.isEmpty
@@ -227,7 +239,11 @@ class SettingsScreen extends ConsumerWidget {
                   ? null
                   : () async {
                       Navigator.of(ctx).pop();
-                      await calSvc.saveGoogleCalendars(selected.toList());
+                      if (accountId != null && accountId.isNotEmpty) {
+                        await calSvc.updateConnectedAccount(accountId, calendarIds: selected.toList());
+                      } else {
+                        await calSvc.saveGoogleCalendars(selected.toList());
+                      }
                       await ref.read(connectedAccountsProvider.notifier).syncNow();
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -482,55 +498,115 @@ class SettingsScreen extends ConsumerWidget {
                     child: Divider(),
                   ),
 
-                  // Google Account
+                  // Multi-Account Google (Calendar & Gmail)
                   Consumer(
                     builder: (context, ref, _) {
                       final accounts = ref.watch(connectedAccountsProvider);
-                      final isConnected = accounts.google != null;
-                      return Row(
+                      final gAccounts = accounts.googleAccounts.isNotEmpty
+                          ? accounts.googleAccounts
+                          : (accounts.google != null ? [accounts.google!] : const <ConnectedAccountInfo>[]);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(Icons.account_circle_outlined, size: 18, color: AppColors.textSecondary),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  isConnected
-                                      ? 'Google (${accounts.google!.email.isNotEmpty ? accounts.google!.email : "Connected"})'
-                                      : 'Google (Calendar & Gmail)',
-                                  style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
+                          Row(
+                            children: [
+                              const Icon(Icons.account_circle_outlined, size: 18, color: AppColors.textSecondary),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      gAccounts.isEmpty
+                                          ? 'Google (Calendar & Gmail)'
+                                          : 'Google Accounts (${gAccounts.length} connected)',
+                                      style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      gAccounts.isEmpty
+                                          ? 'Connect one or more Google accounts for Calendar & Primary Gmail sync'
+                                          : 'Each account can toggle Calendar & Gmail scanning independently',
+                                      style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  isConnected
-                                      ? 'Syncing Google Calendar events and Gmail inbox extraction'
-                                      : 'Connect via OAuth to sync Google Calendar and Gmail',
-                                  style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                                ),
-                              ],
-                            ),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () => _connectIntegration(context, ref, 'google'),
+                                icon: const Icon(Icons.add, size: 16),
+                                label: Text(gAccounts.isEmpty ? 'Connect' : 'Add account'),
+                              ),
+                            ],
                           ),
-                          if (isConnected) ...[
-                            TextButton(
-                              onPressed: () => _showGoogleCalendarsDialog(context, ref),
-                              child: const Text('Calendars'),
+                          for (final acct in gAccounts) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: AppColors.background,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          acct.email.isNotEmpty ? acct.email : 'Google account',
+                                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed: () => _showGoogleCalendarsDialog(
+                                          context,
+                                          ref,
+                                          accountId: acct.id.isNotEmpty ? acct.id : null,
+                                          accountEmail: acct.email,
+                                        ),
+                                        child: const Text('Calendars'),
+                                      ),
+                                      TextButton(
+                                        style: TextButton.styleFrom(foregroundColor: AppColors.overdue),
+                                        onPressed: () {
+                                          if (acct.id.isNotEmpty) {
+                                            ref.read(connectedAccountsProvider.notifier).disconnectAccountById(acct.id);
+                                          } else {
+                                            ref.read(connectedAccountsProvider.notifier).disconnectGoogle();
+                                          }
+                                        },
+                                        child: const Text('Remove'),
+                                      ),
+                                    ],
+                                  ),
+                                  if (acct.id.isNotEmpty)
+                                    Wrap(
+                                      spacing: 12,
+                                      runSpacing: 4,
+                                      children: [
+                                        FilterChip(
+                                          label: const Text('Calendar sync', style: TextStyle(fontSize: 12)),
+                                          selected: acct.syncCalendar,
+                                          onSelected: (v) => ref
+                                              .read(connectedAccountsProvider.notifier)
+                                              .updateAccountSettings(acct.id, syncCalendar: v),
+                                        ),
+                                        FilterChip(
+                                          label: const Text('Gmail AI scan', style: TextStyle(fontSize: 12)),
+                                          selected: acct.syncEmail,
+                                          onSelected: (v) => ref
+                                              .read(connectedAccountsProvider.notifier)
+                                              .updateAccountSettings(acct.id, syncEmail: v),
+                                        ),
+                                      ],
+                                    ),
+                                ],
+                              ),
                             ),
-                            const SizedBox(width: 4),
                           ],
-                          OutlinedButton(
-                            style: isConnected
-                                ? OutlinedButton.styleFrom(foregroundColor: AppColors.overdue)
-                                : null,
-                            onPressed: () {
-                              if (isConnected) {
-                                ref.read(connectedAccountsProvider.notifier).disconnectGoogle();
-                              } else {
-                                _connectIntegration(context, ref, 'google');
-                              }
-                            },
-                            child: Text(isConnected ? 'Disconnect' : 'Connect'),
-                          ),
                         ],
                       );
                     },
@@ -586,6 +662,13 @@ class SettingsScreen extends ConsumerWidget {
                       );
                     },
                   ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 16),
+                    child: Divider(),
+                  ),
+
+                  // Ignored Email Senders (Spam/Noise filter)
+                  _IgnoredSendersEditor(profile: profile),
                 ],
               ),
             ),
@@ -838,6 +921,10 @@ class SettingsScreen extends ConsumerWidget {
 
           // 4b. Trusted Taskgivers
           const _TrustedTaskgiversSection(),
+          const SizedBox(height: 24),
+
+          // 4c. AI Agent API & MCP Access
+          const _ApiKeysSection(),
           const SizedBox(height: 24),
 
           // 5. Vacation Mode
@@ -1128,6 +1215,18 @@ class _TrustedTaskgiversSectionState extends ConsumerState<_TrustedTaskgiversSec
                                   },
                                 ),
                                 IconButton(
+                                  tooltip: 'Copy MCP URL for AI agents',
+                                  icon: const Icon(Icons.smart_toy_outlined, size: 18, color: AppColors.primary),
+                                  onPressed: () async {
+                                    await Clipboard.setData(ClipboardData(text: item.mcpUrl));
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(content: Text('Taskgiver MCP URL copied')),
+                                      );
+                                    }
+                                  },
+                                ),
+                                IconButton(
                                   tooltip: 'Edit',
                                   icon: const Icon(Icons.edit_outlined, size: 18),
                                   onPressed: () => _openAddEditDialog(existing: item),
@@ -1203,6 +1302,7 @@ class _PriorityLevelsEditorState extends ConsumerState<_PriorityLevelsEditor> {
       }
     }
     _draftWindows = {
+      if (p.escalationWindows.containsKey(1)) 1: p.escalationWindows[1]!,
       for (int lvl = 2; lvl <= 5; lvl++) lvl: p.getEscalationWindow(lvl),
     };
   }
@@ -1216,7 +1316,10 @@ class _PriorityLevelsEditorState extends ConsumerState<_PriorityLevelsEditor> {
   }
 
   Future<void> _pickWindow(int level) async {
-    final current = _draftWindows[level] ?? widget.profile.getEscalationWindow(level);
+    final current = _draftWindows[level] ??
+        (level == 1
+            ? const EscalationWindow(value: 14, unit: 'days')
+            : widget.profile.getEscalationWindow(level));
     final label = _controllers[level]?.text.trim().isNotEmpty == true
         ? _controllers[level]!.text.trim()
         : 'Level $level';
@@ -1354,10 +1457,54 @@ class _PriorityLevelsEditorState extends ConsumerState<_PriorityLevelsEditor> {
         ),
         const SizedBox(height: 4),
         const Text(
-          'When a task due date is within this window, escalate automatically.',
+          'When a task due date is within this window, escalate automatically. Level 1 default due date is optional.',
           style: TextStyle(fontSize: 12, color: AppColors.textMuted),
         ),
         const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Level 1 default due date',
+                    style: TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+                  ),
+                  Text(
+                    _controllers[1]?.text.trim().isNotEmpty == true
+                        ? _controllers[1]!.text.trim()
+                        : 'Level 1',
+                    style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (_draftWindows.containsKey(1))
+              IconButton(
+                tooltip: 'Reset Level 1 to no due date',
+                icon: const Icon(Icons.clear, size: 16, color: AppColors.textMuted),
+                onPressed: () => setState(() {
+                  _draftWindows.remove(1);
+                  _dirty = true;
+                }),
+              ),
+            OutlinedButton.icon(
+              key: const ValueKey('escalation_picker_lvl_1'),
+              onPressed: () => _pickWindow(1),
+              icon: const Icon(Icons.tune, size: 15),
+              label: Text(
+                _draftWindows[1]?.displayLabel ?? 'No due date',
+                style: AppTheme.mono(12, color: AppColors.textPrimary),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
         for (int lvl = 2; lvl <= _draftNumLevels; lvl++) ...[
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1420,6 +1567,328 @@ class _PriorityLevelsEditorState extends ConsumerState<_PriorityLevelsEditor> {
               label: Text(_saving ? 'Saving & syncing...' : 'Save & sync priority levels'),
             ),
           ],
+        ),
+      ],
+    );
+  }
+}
+
+class _IgnoredSendersEditor extends ConsumerStatefulWidget {
+  final UserProfile profile;
+  const _IgnoredSendersEditor({required this.profile});
+
+  @override
+  ConsumerState<_IgnoredSendersEditor> createState() => _IgnoredSendersEditorState();
+}
+
+class _IgnoredSendersEditorState extends ConsumerState<_IgnoredSendersEditor> {
+  final _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _add() async {
+    final val = _ctrl.text.trim();
+    if (val.isEmpty) return;
+    await ref.read(profileProvider.notifier).addIgnoredEmailSender(val);
+    _ctrl.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ignored = widget.profile.ignoredEmailSenders;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Ignored email senders (spam filter)',
+          style: TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Emails matching these addresses or domains are skipped before AI extraction.',
+          style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _ctrl,
+                decoration: const InputDecoration(
+                  hintText: 'sender@example.com or @newsletter.com',
+                ),
+                onSubmitted: (_) => _add(),
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton(
+              onPressed: _add,
+              child: const Text('Block'),
+            ),
+          ],
+        ),
+        if (ignored.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: ignored
+                .map(
+                  (s) => InputChip(
+                    label: Text(s, style: AppTheme.mono(11, color: AppColors.textPrimary)),
+                    onDeleted: () => ref.read(profileProvider.notifier).removeIgnoredEmailSender(s),
+                  ),
+                )
+                .toList(),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ApiKeysSection extends ConsumerStatefulWidget {
+  const _ApiKeysSection();
+
+  @override
+  ConsumerState<_ApiKeysSection> createState() => _ApiKeysSectionState();
+}
+
+class _ApiKeysSectionState extends ConsumerState<_ApiKeysSection> {
+  List<ApiKeyInfo> _keys = const [];
+  String _mcpUrl = '';
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_load);
+  }
+
+  Future<void> _load() async {
+    final user = ref.read(authProvider);
+    if (user == null) return;
+    setState(() => _loading = true);
+    try {
+      final res = await ref.read(calendarIntegrationServiceProvider).listApiKeys();
+      if (mounted) {
+        setState(() {
+          _keys = res.keys;
+          _mcpUrl = res.mcpUrl;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _createKey() async {
+    final nameCtrl = TextEditingController();
+    String scope = 'write';
+
+    final created = await showDialog<CreatedApiKey>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('New API & MCP key'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Key name',
+                  hintText: 'Antigravity, Muse, Claude',
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text('Permissions', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              const SizedBox(height: 6),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'write', label: Text('Read & Write')),
+                  ButtonSegment(value: 'read', label: Text('Read-Only')),
+                ],
+                selected: {scope},
+                onSelectionChanged: (sel) => setDialogState(() => scope = sel.first),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () async {
+                final name = nameCtrl.text.trim();
+                if (name.isEmpty) return;
+                try {
+                  final res = await ref
+                      .read(calendarIntegrationServiceProvider)
+                      .createApiKey(name: name, scope: scope);
+                  if (ctx.mounted) Navigator.of(ctx).pop(res);
+                } catch (e) {
+                  if (ctx.mounted) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('Failed: $e')));
+                  }
+                }
+              },
+              child: const Text('Generate key'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+
+    if (created != null && mounted) {
+      await _load();
+      final mcpJson = const JsonEncoder.withIndent('  ').convert(created.mcpConfig);
+      if (!mounted) return;
+      await showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Copy your API key (shown once)'),
+          content: SizedBox(
+            width: 480,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Store this key safely — only its hash is saved on the server.',
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: 10),
+                SelectableText(created.plaintext, style: AppTheme.mono(12, color: AppColors.primary)),
+                const SizedBox(height: 14),
+                const Text('MCP Config Snippet:', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                const SizedBox(height: 6),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: SelectableText(mcpJson, style: AppTheme.mono(11, color: AppColors.textPrimary)),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            OutlinedButton.icon(
+              icon: const Icon(Icons.copy, size: 15),
+              label: const Text('Copy MCP JSON'),
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: mcpJson));
+                if (ctx.mounted) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('MCP JSON copied')));
+                }
+              },
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'AI Agent API & MCP Access',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.textPrimary),
+            ),
+            OutlinedButton.icon(
+              onPressed: _createKey,
+              icon: const Icon(Icons.key_outlined, size: 16),
+              label: const Text('New API key'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_mcpUrl.isNotEmpty) ...[
+                  Text('MCP Endpoint: $_mcpUrl', style: AppTheme.mono(11, color: AppColors.textSecondary)),
+                  const SizedBox(height: 12),
+                ],
+                if (_loading && _keys.isEmpty)
+                  const Center(child: Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator(strokeWidth: 2)))
+                else if (_keys.isEmpty)
+                  const Text(
+                    'Generate a named API key so your AI agents can read, edit, and create tasks over REST (/api/v1/tasks) or Streamable HTTP MCP (/api/mcp).',
+                    style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                  )
+                else
+                  Column(
+                    children: _keys.map((k) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Text(k.name, style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13)),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        k.isRevoked ? 'REVOKED' : k.scope.toUpperCase(),
+                                        style: AppTheme.mono(
+                                          10,
+                                          color: k.isRevoked ? AppColors.overdue : AppColors.primary,
+                                          weight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Text(
+                                    k.keyPrefix,
+                                    style: AppTheme.mono(11, color: AppColors.textMuted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (!k.isRevoked)
+                              TextButton(
+                                style: TextButton.styleFrom(foregroundColor: AppColors.overdue),
+                                onPressed: () async {
+                                  await ref.read(calendarIntegrationServiceProvider).revokeApiKey(k.id);
+                                  await _load();
+                                },
+                                child: const Text('Revoke'),
+                              ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+              ],
+            ),
+          ),
         ),
       ],
     );

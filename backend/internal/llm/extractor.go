@@ -17,14 +17,93 @@ type EmailInput struct {
 	Sender  string
 	Subject string
 	Snippet string
+	Headers map[string]string
 }
 
 type Suggestion struct {
+	IsActionable *bool  `json:"isActionable,omitempty"`
 	Title        string `json:"title"`
 	Description  string `json:"description"`
 	CategoryID   string `json:"categoryId"`
 	Importance   int    `json:"importance"`
 	DaysUntilDue *int   `json:"daysUntilDue"`
+}
+
+func (s Suggestion) IsTaskActionable() bool {
+	if s.IsActionable != nil && !*s.IsActionable {
+		return false
+	}
+	return strings.TrimSpace(s.Title) != ""
+}
+
+// IsLikelyNoiseEmail drops bulk, promotional, newsletter, OTP, shipping, and user-ignored
+// emails before spending LLM calls or creating noisy task suggestions.
+func IsLikelyNoiseEmail(sender, subject, snippet string, headers map[string]string, ignoredSenders []string) bool {
+	sLower := strings.ToLower(strings.TrimSpace(sender))
+	subjLower := strings.ToLower(strings.TrimSpace(subject))
+	textLower := subjLower + " " + strings.ToLower(strings.TrimSpace(snippet))
+
+	for _, ignored := range ignoredSenders {
+		norm := strings.ToLower(strings.TrimSpace(ignored))
+		if norm != "" && strings.Contains(sLower, norm) {
+			return true
+		}
+	}
+
+	if headers != nil {
+		if strings.TrimSpace(headers["list-unsubscribe"]) != "" {
+			return true
+		}
+		prec := strings.ToLower(strings.TrimSpace(headers["precedence"]))
+		if prec == "bulk" || prec == "list" || prec == "junk" {
+			return true
+		}
+		autoSub := strings.ToLower(strings.TrimSpace(headers["auto-submitted"]))
+		if autoSub != "" && autoSub != "no" {
+			return true
+		}
+	}
+
+	noiseSenderPatterns := []string{
+		"newsletter", "marketing@", "promo@", "promotions@", "deals@",
+		"offers@", "digest@", "news@", "campaign@", "mailchimp",
+		"sendgrid", "substack.com", "notifications@github.com",
+	}
+	for _, pat := range noiseSenderPatterns {
+		if strings.Contains(sLower, pat) {
+			return true
+		}
+	}
+
+	// Automated noreply senders are dropped unless the subject clearly signals a deadline/payment/action.
+	if strings.Contains(sLower, "noreply") || strings.Contains(sLower, "no-reply") || strings.Contains(sLower, "donotreply") {
+		actionSignals := []string{"invoice", "payment due", "action required", "deadline", "overdue", "assignment", "exam", "appointment"}
+		hasSignal := false
+		for _, sig := range actionSignals {
+			if strings.Contains(subjLower, sig) {
+				hasSignal = true
+				break
+			}
+		}
+		if !hasSignal {
+			return true
+		}
+	}
+
+	noiseSubjectPatterns := []string{
+		"unsubscribe", "% off", "sale ends", "flash sale", "black friday",
+		"cyber monday", "weekly digest", "daily digest", "top stories",
+		"verification code", "security code", "one-time password", "login code",
+		"sign-in code", "2fa code", "your order has shipped", "out for delivery",
+		"has been delivered", "track your package", "order confirmation",
+		"receipt for your", "new sign-in", "new login", "password reset",
+	}
+	for _, pat := range noiseSubjectPatterns {
+		if strings.Contains(textLower, pat) {
+			return true
+		}
+	}
+	return false
 }
 
 type BulkTaskDraft struct {
@@ -134,7 +213,12 @@ type ResilientExtractor struct {
 
 func (r *ResilientExtractor) Extract(ctx context.Context, email EmailInput) (Suggestion, error) {
 	if r.Primary != nil {
-		if s, err := r.Primary.Extract(ctx, email); err == nil && s.Title != "" {
+		s, err := r.Primary.Extract(ctx, email)
+		if err == nil {
+			// Respect explicit non-actionable decision; never invent spam via heuristic fallback.
+			if !s.IsTaskActionable() {
+				return s, nil
+			}
 			return normalizeSuggestion(s, email), nil
 		}
 	}
@@ -151,15 +235,20 @@ func (r *ResilientExtractor) ExtractBulk(ctx context.Context, rawText string) ([
 }
 
 func buildPrompt(email EmailInput) string {
-	return fmt.Sprintf(`You are an executive assistant extracting an actionable task from an email.
+	return fmt.Sprintf(`You are a strict executive assistant filtering emails for real user tasks.
 Analyze this email:
 Sender: %s
 Subject: %s
 Content: %s
 
+STRICT RULES:
+- Set "isActionable": false for newsletters, promotions, marketing, social notifications, shipping updates, receipts, OTP/security codes, automated alerts, or FYI-only emails that require NO concrete action from the user.
+- Only set "isActionable": true when a real person or organization requires the user to DO something specific (reply, submit, pay, review, attend/prep, complete a task).
+
 Return ONLY valid raw JSON (no markdown fences) with these keys:
-- "title": concise action-oriented task title (max 10 words)
-- "description": brief contextual details
+- "isActionable": boolean (true or false)
+- "title": concise action-oriented task title (max 10 words, or "" if isActionable is false)
+- "description": brief contextual details (or "" if isActionable is false)
 - "categoryId": one of ["work", "personal", "study"]
 - "importance": integer 1 (low), 2 (medium), or 3 (urgent)
 - "daysUntilDue": integer days until due (e.g. 1 for tomorrow) or null`, email.Sender, email.Subject, email.Snippet)
@@ -177,6 +266,9 @@ func parseSuggestionJSON(raw string, email EmailInput) (Suggestion, error) {
 	var s Suggestion
 	if err := json.Unmarshal([]byte(stripJSONFences(raw)), &s); err != nil {
 		return Suggestion{}, err
+	}
+	if s.IsActionable != nil && !*s.IsActionable {
+		return Suggestion{IsActionable: s.IsActionable}, nil
 	}
 	return normalizeSuggestion(s, email), nil
 }
@@ -444,6 +536,10 @@ func inferCategoryAndImportance(raw string) (string, int) {
 }
 
 func (h *HeuristicExtractor) Extract(_ context.Context, email EmailInput) (Suggestion, error) {
+	if IsLikelyNoiseEmail(email.Sender, email.Subject, email.Snippet, email.Headers, nil) {
+		notActionable := false
+		return Suggestion{IsActionable: &notActionable}, nil
+	}
 	lower := strings.ToLower(email.Subject + " " + email.Snippet)
 	category, importance := inferCategoryAndImportance(lower)
 	days := 2

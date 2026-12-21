@@ -40,6 +40,9 @@ func EnsureSchema(app core.App) error {
 	if err := ensureTrustedTaskgiversCollection(app, usersCol.Id); err != nil {
 		return err
 	}
+	if err := ensureAPIKeysCollection(app, usersCol.Id); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -137,6 +140,7 @@ func ensureUserProfilesCollection(app core.App, usersColId string) error {
 	ensureField(col, &core.NumberField{Name: "level3WindowValue"})
 	ensureField(col, &core.TextField{Name: "level3WindowUnit", Max: 20})
 	ensureField(col, &core.JSONField{Name: "escalationWindows"})
+	ensureField(col, &core.JSONField{Name: "ignoredEmailSenders"})
 	ensureField(col, &core.BoolField{Name: "twoWayTimeBlocking"})
 	ensureField(col, &core.BoolField{Name: "vacationModeEnabled"})
 	ensureField(col, &core.TextField{Name: "vacationStartDate", Max: 40})
@@ -270,9 +274,12 @@ func ensureOAuthConnectionsCollection(app core.App, usersColId string) error {
 	ensureField(col, &core.TextField{Name: "expiresAt", Max: 40})
 	ensureField(col, &core.TextField{Name: "scopes", Max: 500})
 	ensureField(col, &core.JSONField{Name: "selectedCalendarIds"})
+	ensureField(col, &core.BoolField{Name: "syncCalendar"})
+	ensureField(col, &core.BoolField{Name: "syncEmail"})
 	ensureField(col, &core.TextField{Name: "lastSyncedAt", Max: 40})
 	ensureAutodateFields(col)
-	col.AddIndex("idx_oauth_user_provider", true, "user, provider", "")
+	col.RemoveIndex("idx_oauth_user_provider")
+	col.AddIndex("idx_oauth_user_provider_email", true, "user, provider, accountEmail", "")
 
 	return app.Save(col)
 }
@@ -352,6 +359,37 @@ func ensureTrustedTaskgiversCollection(app core.App, usersColId string) error {
 	ensureAutodateFields(col)
 	col.AddIndex("idx_taskgivers_token", true, "token", "")
 	col.AddIndex("idx_taskgivers_user", false, "user", "")
+
+	return app.Save(col)
+}
+
+func ensureAPIKeysCollection(app core.App, usersColId string) error {
+	col, err := app.FindCollectionByNameOrId("api_keys")
+	if err != nil {
+		col = core.NewBaseCollection("api_keys")
+	}
+	// Managed exclusively via authenticated backend endpoints (hashes never exposed to client CRUD).
+	col.ListRule = nil
+	col.ViewRule = nil
+	col.CreateRule = nil
+	col.UpdateRule = nil
+	col.DeleteRule = nil
+
+	ensureField(col, &core.RelationField{Name: "user", CollectionId: usersColId, MaxSelect: 1, Required: true, CascadeDelete: true})
+	ensureField(col, &core.TextField{Name: "name", Required: true, Max: 80})
+	ensureField(col, &core.TextField{Name: "keyPrefix", Required: true, Max: 24})
+	ensureField(col, &core.TextField{Name: "keyHash", Required: true, Max: 128})
+	ensureField(col, &core.SelectField{
+		Name:      "scope",
+		Values:    []string{"read", "write"},
+		MaxSelect: 1,
+		Required:  true,
+	})
+	ensureField(col, &core.TextField{Name: "lastUsedAt", Max: 40})
+	ensureField(col, &core.TextField{Name: "revokedAt", Max: 40})
+	ensureAutodateFields(col)
+	col.AddIndex("idx_api_keys_hash", true, "keyHash", "")
+	col.AddIndex("idx_api_keys_user", false, "user", "")
 
 	return app.Save(col)
 }

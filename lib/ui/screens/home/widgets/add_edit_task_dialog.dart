@@ -5,14 +5,22 @@ import 'package:intl/intl.dart';
 import 'package:task_calendar_sync/domain/models/task_item.dart';
 import 'package:task_calendar_sync/domain/models/category_item.dart';
 import 'package:task_calendar_sync/domain/models/recurrence_rule.dart';
+import 'package:task_calendar_sync/domain/models/user_profile.dart';
 import 'package:task_calendar_sync/domain/engine/priority_engine.dart';
 import 'package:task_calendar_sync/ui/theme/app_theme.dart';
+import 'package:task_calendar_sync/ui/widgets/duration_wheel_picker.dart';
 
 class AddEditTaskDialog extends StatefulWidget {
   final TaskItem? existingTask;
   final List<CategoryItem> categories;
   final int numImportanceLevels;
   final Map<int, String>? customLevelNames;
+  final UserProfile? profile;
+  final String? initialCategoryId;
+  final String? initialTitle;
+  final String? initialDescription;
+  final DateTime? initialDueDate;
+  final int? initialImportance;
   final Function({
     required String title,
     String? description,
@@ -34,6 +42,12 @@ class AddEditTaskDialog extends StatefulWidget {
     required this.categories,
     this.numImportanceLevels = 3,
     this.customLevelNames,
+    this.profile,
+    this.initialCategoryId,
+    this.initialTitle,
+    this.initialDescription,
+    this.initialDueDate,
+    this.initialImportance,
     required this.onSave,
     this.onMarkDone,
     this.onMarkInProgress,
@@ -54,6 +68,7 @@ class _AddEditTaskDialogState extends State<AddEditTaskDialog> {
   late String _selectedCategoryId;
   late int _selectedImportance;
   DateTime? _selectedDueDate;
+  bool _hasManualDueDate = false;
   List<String> _attachmentPaths = [];
   List<SubtaskItem> _subtasks = [];
   int _newSubtaskImportance = 2;
@@ -78,20 +93,32 @@ class _AddEditTaskDialogState extends State<AddEditTaskDialog> {
     super.initState();
     final task = widget.existingTask;
 
-    _titleController = TextEditingController(text: task?.title ?? '');
-    _descController = TextEditingController(text: task?.description ?? '');
-    _selectedCategoryId = task?.categoryId ??
-        (widget.categories.isNotEmpty ? widget.categories.first.id : 'all');
-    _selectedImportance = (task?.baseImportance ?? 3).clamp(1, widget.numImportanceLevels);
+    _titleController = TextEditingController(text: task?.title ?? widget.initialTitle ?? '');
+    _descController = TextEditingController(text: task?.description ?? widget.initialDescription ?? '');
+    final fallbackCat = widget.categories.isNotEmpty ? widget.categories.first.id : 'all';
+    final requestedCat = task?.categoryId ?? widget.initialCategoryId;
+    final hasRequestedCat = requestedCat != null &&
+        (requestedCat == 'all' || widget.categories.any((c) => c.id == requestedCat));
+    _selectedCategoryId = hasRequestedCat ? requestedCat : fallbackCat;
+    _selectedImportance =
+        (task?.baseImportance ?? widget.initialImportance ?? 3).clamp(1, widget.numImportanceLevels);
     _attachmentPaths = List.from(task?.attachmentPaths ?? []);
     _subtasks = List.from(task?.subtasks ?? []);
     _isRecurring = task?.isRecurring ?? false;
 
     if (task != null) {
       _selectedDueDate = task.dueDate;
+      _hasManualDueDate = true;
+    } else if (widget.initialDueDate != null) {
+      _selectedDueDate = widget.initialDueDate;
+      _hasManualDueDate = true;
     } else {
-      // Live pre-populate smart default due date for new task
-      _selectedDueDate = PriorityEngine.getDefaultDueDateForImportance(_selectedImportance);
+      // Live pre-populate smart default due date from user's escalation windows
+      _selectedDueDate = PriorityEngine.getDefaultDueDateForImportance(
+        _selectedImportance,
+        profile: widget.profile,
+      );
+      _hasManualDueDate = false;
     }
   }
 
@@ -128,8 +155,33 @@ class _AddEditTaskDialogState extends State<AddEditTaskDialog> {
   void _onImportanceChanged(int level) {
     setState(() {
       _selectedImportance = level;
-      // Live pre-population if user hasn't explicitly set a custom date
-      _selectedDueDate = PriorityEngine.getDefaultDueDateForImportance(level);
+      // Preserve manual due dates; otherwise recompute from the user's configured escalation windows.
+      if (!_hasManualDueDate) {
+        _selectedDueDate = PriorityEngine.getDefaultDueDateForImportance(
+          level,
+          profile: widget.profile,
+        );
+      }
+    });
+  }
+
+  Future<void> _pickRelativeDueTime() async {
+    final initialWindow = widget.profile?.escalationWindows[_selectedImportance] ??
+        (_selectedImportance >= 2 && widget.profile != null
+            ? widget.profile!.getEscalationWindow(_selectedImportance)
+            : const EscalationWindow(value: 2, unit: 'hours'));
+    final picked = await showDurationWheelPicker(
+      context,
+      title: 'Due in...',
+      initial: initialWindow,
+      onSwitchToAbsolute: _pickDateTime,
+      absoluteButtonLabel: 'Exact time',
+    );
+    if (picked == null || !mounted) return;
+    final target = DateTime.now().add(picked.duration);
+    setState(() {
+      _selectedDueDate = DateTime(target.year, target.month, target.day, target.hour, target.minute);
+      _hasManualDueDate = true;
     });
   }
 
@@ -167,6 +219,7 @@ class _AddEditTaskDialogState extends State<AddEditTaskDialog> {
         pickedTime.minute,
         59,
       );
+      _hasManualDueDate = true;
     });
   }
 
@@ -273,9 +326,7 @@ class _AddEditTaskDialogState extends State<AddEditTaskDialog> {
   }
 
   Color _getLevelColor(int level) {
-    if (level >= 3) return AppColors.level3;
-    if (level == 2) return AppColors.level2;
-    return AppColors.level1;
+    return AppColors.forPriorityLevel(level, totalLevels: widget.numImportanceLevels);
   }
 
   @override
@@ -419,22 +470,34 @@ class _AddEditTaskDialogState extends State<AddEditTaskDialog> {
                                   ),
                                 ),
                               ),
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                ),
+                                icon: const Icon(Icons.schedule, size: 15),
+                                label: const Text('Due in'),
+                                onPressed: _pickRelativeDueTime,
+                              ),
+                              const SizedBox(width: 6),
                               ElevatedButton.icon(
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: AppColors.surface,
                                   foregroundColor: AppColors.textPrimary,
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                                 ),
-                                icon: const Icon(Icons.edit_calendar, size: 16),
-                                label: Text(_selectedDueDate == null ? 'Set Date' : 'Change'),
+                                icon: const Icon(Icons.edit_calendar, size: 15),
+                                label: Text(_selectedDueDate == null ? 'Set Date' : 'Exact'),
                                 onPressed: _pickDateTime,
                               ),
                               if (_selectedDueDate != null) ...[
-                                const SizedBox(width: 6),
+                                const SizedBox(width: 4),
                                 IconButton(
                                   tooltip: 'Clear due date',
                                   icon: const Icon(Icons.clear, size: 18, color: AppColors.textMuted),
-                                  onPressed: () => setState(() => _selectedDueDate = null),
+                                  onPressed: () => setState(() {
+                                    _selectedDueDate = null;
+                                    _hasManualDueDate = true;
+                                  }),
                                 ),
                               ],
                             ],

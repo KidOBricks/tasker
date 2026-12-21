@@ -36,30 +36,27 @@ After reviewing Firebase/client-side limitations, the architecture was rebuilt o
 4. **Configure GitHub Actions CD (optional)**: Set `TASKER_API_URL`, `OCI_DEPLOY_ENABLED`, `OCI_HOST`, `OCI_USER`, and `OCI_SSH_KEY` for automated Web/Android/Windows builds and deploys.
 
 ### Planned Feature Additions & Fixes
-- **Gmail Integration (Multi-Account & AI Auto-Scan)**:
-  - Support syncing multiple Gmail accounts.
-  - Automatically scan all connected inboxes on app open and manual refresh for new task ideas.
-  - Identify and ignore spam and non-task-based emails.
-- **Calendar-to-Task Flow (Edit & Due-Time Picker)**:
-  - Tapping an agenda item opens the suggested prep task so it can be tapped to edit before adding to the task list.
-  - Add a dedicated button/tap target to edit only the due time.
-  - Use a 2-part scroller wheel (numbers on the left, units like minutes/hours/days on the right) with a corner button to switch to absolute time selection.
-- **Calendar Page Layout & Views**:
-  - Remove the "Connected Calendars" section from the top of the Calendar page (keep accessible in Settings only).
-  - Organize the agenda feed by day with collapsible/expandable dropdowns per day.
-  - Add a toggle to switch between Day/Agenda, Week, and Month views.
-- **[DONE in `ff0590f`, 2026-11-19] Bug Fix: Task Deletion Breaks Cloud Sync** (see [`docs/bug-diagnosis-and-fixes.md`](bug-diagnosis-and-fixes.md)):
-  - **Root cause**: Investigate why `deleteTask()` + `saveTasks()` causes PocketBase sync to fail/stall and leave the UI stuck on "offline cache" even after manual sync reports complete (while undoing deletion restores sync).
-  - **Solution**: Implement soft-delete (`deletedAt` tombstone) in Drift & PocketBase so deletions sync cleanly and Undo restores the task without conflict. Ensure sync errors surface clearly instead of silently falling back to "offline cache".
-- **[DONE in `ff0590f`, 2026-11-19] Priority Levels Cloud Sync, Escalation Picker & Trusted Taskgivers**:
-  - Add a **Save** button when editing the number of priority levels, their labels, and movement rules that pushes changes to PocketBase and reindexes all tasks (clamping out-of-range levels to the new max level).
-  - Fix the syncing bug that occurs when adding more priority levels.
-  - Replace the preset-only "when to move to other priority level" setting with the same 2-part scroll wheel system.
-  - Ensure trusted taskgivers see the user's configured priority level count and labels both when assigning a task to the user and when viewing shared tasks from them.
-- **[DONE in `ff0590f`] Sync Status Indicator**:
-  - Replace the "offline cache" label at the top of the screen with a clear offline/not-syncing indicator (e.g., red text with an exclamation icon) when offline or failing to sync.
-- **Bug Fix (`All` Category)**:
-  - Tasks created in the `All` category must appear in all categories.
+- **[DONE, 2026-12-21] Multi-Account Email & Calendar Integration (Gmail + Google/Outlook Calendars & Strict AI Auto-Scan)**:
+  - Unlimited Google accounts (`idx_oauth_user_provider_email`, per-account Calendar/sub-calendar & Gmail toggles; Outlook single-account Calendar-only), auto-scan on app open/refresh.
+  - Strict two-stage spam/noise filter (`category:primary` query, `IsLikelyNoiseEmail` header/sender/OTP/promo pre-filter, strict LLM `isActionable` gate with no heuristic spam fallback, plus user `ignoredEmailSenders` + "Block sender" on Idea cards).
+- **[DONE, 2026-12-21] Calendar-to-Task Flow (Edit & Due-Time Picker)**:
+  - Tapping any calendar event opens `AddEditTaskDialog` pre-filled (`Prep: <event>`, 2h-before due time) with a dedicated `Due in` 2-part scroll-wheel picker + corner `Exact time` toggle.
+- **[DONE, 2026-12-21] Calendar Page Layout & Views (Visual Calendar Grid)**:
+  - Removed "Connected Calendars" card from Calendar (Settings-only).
+  - Custom Warm Graphite **Day / Week** (hourly grid + current-time line) and **Month** (7×6 grid + selected-day panel) views showing synced events and Tasker tasks.
+- **[DONE in `ff0590f`, 2026-11-19] Bug Fix: Task Deletion Breaks Cloud Sync** (see [`docs/bug-diagnosis-and-fixes.md`](bug-diagnosis-and-fixes.md)).
+- **[DONE in `ff0590f`, 2026-11-19] Priority Levels Cloud Sync, Escalation Picker & Trusted Taskgivers**.
+- **[DONE in `ff0590f`] Sync Status Indicator**.
+- **[DONE, 2026-12-21] Bug Fix (`All` Category)**:
+  - Tasks created in `All` now appear in every category tab (`sectionedTasksProvider`).
+- **[SCRIPT READY, 2026-12-21] Networking / Hosting (`Tailscale Funnel`)**:
+  - Created `deploy/tailscale-funnel-setup.sh` to switch OCI VM from `sslip.io` to `https://tasker.<tailnet>.ts.net` (pending SSH run on VM + OAuth/CI URL update).
+- **[DONE, 2026-12-21] Bug Fix (`Add Task` Auto Due Date/Time, Category Default & Priority Placement)**:
+  - `PriorityEngine.getDefaultDueDateForImportance` now reads custom `UserProfile` escalation windows (including optional Level 1 window), `AddEditTaskDialog` preserves manual due dates and defaults category to the active tab, and `sectionedTasksProvider` ticks every 60s for live escalation.
+- **[DONE, 2026-12-21] Public REST API + MCP Server (Owner Agents & Trusted Taskgiver Agents)**:
+  - Named hashed `Read-Only`/`Read/Write` API keys (`tsk_...`) in Settings + `/api/v1/*` REST + stateless Streamable HTTP `/api/mcp` + scoped Taskgiver `/api/mcp/give/{token}` (3 tools).
+- **[DONE, 2026-12-21] Impeccable Warm Graphite Polish**:
+  - WCAG AA muted text (`#9B968E`), distinct 5-level priority colors/icons, 44–48px mobile touch targets, compact mobile headers, Reduce Motion support, and `DESIGN.md`.
 
 ### Deferred to Phase 2 (Future)
 - Two-way calendar time-blocking write-back (exporting scheduled tasks back into Google Calendar / Outlook).

@@ -67,6 +67,7 @@ class UserProfile {
   // Calendar & Gemini
   final bool twoWayTimeBlocking;
   final String? geminiApiKey;
+  final List<String> ignoredEmailSenders;
 
   // Vacation Mode
   final bool vacationModeEnabled;
@@ -108,6 +109,7 @@ class UserProfile {
     this.level3ThresholdDays = 1,
     this.twoWayTimeBlocking = true,
     this.geminiApiKey,
+    this.ignoredEmailSenders = const [],
     this.vacationModeEnabled = false,
     this.vacationStartDate,
     this.vacationEndDate,
@@ -174,6 +176,7 @@ class UserProfile {
     bool? twoWayTimeBlocking,
     String? geminiApiKey,
     bool clearGeminiApiKey = false,
+    List<String>? ignoredEmailSenders,
     bool? vacationModeEnabled,
     DateTime? vacationStartDate,
     bool clearVacationStartDate = false,
@@ -215,6 +218,7 @@ class UserProfile {
       level3ThresholdDays: level3ThresholdDays ?? this.level3ThresholdDays,
       twoWayTimeBlocking: twoWayTimeBlocking ?? this.twoWayTimeBlocking,
       geminiApiKey: clearGeminiApiKey ? null : (geminiApiKey ?? this.geminiApiKey),
+      ignoredEmailSenders: ignoredEmailSenders ?? this.ignoredEmailSenders,
       vacationModeEnabled: vacationModeEnabled ?? this.vacationModeEnabled,
       vacationStartDate: clearVacationStartDate ? null : (vacationStartDate ?? this.vacationStartDate),
       vacationEndDate: clearVacationEndDate ? null : (vacationEndDate ?? this.vacationEndDate),
@@ -236,6 +240,9 @@ class UserProfile {
 
   Map<String, dynamic> toMap() {
     final serializedWindows = <String, dynamic>{};
+    if (escalationWindows.containsKey(1)) {
+      serializedWindows['1'] = escalationWindows[1]!.toMap();
+    }
     for (int lvl = 2; lvl <= 5; lvl++) {
       serializedWindows[lvl.toString()] = getEscalationWindow(lvl).toMap();
     }
@@ -255,6 +262,7 @@ class UserProfile {
       'level3ThresholdDays': level3ThresholdDays,
       'twoWayTimeBlocking': twoWayTimeBlocking,
       'geminiApiKey': geminiApiKey,
+      'ignoredEmailSenders': ignoredEmailSenders,
       'vacationModeEnabled': vacationModeEnabled,
       'vacationStartDate': vacationStartDate?.toIso8601String(),
       'vacationEndDate': vacationEndDate?.toIso8601String(),
@@ -322,8 +330,8 @@ class UserProfile {
       final wMap = map['escalationWindows'] as Map;
       wMap.forEach((k, v) {
         final lvl = int.tryParse(k.toString());
-        if (lvl != null && lvl >= 2 && lvl <= 5 && v is Map) {
-          final fallback = parsedWindows[lvl]!;
+        if (lvl != null && lvl >= 1 && lvl <= 5 && v is Map) {
+          final fallback = parsedWindows[lvl] ?? const EscalationWindow(value: 14, unit: 'days');
           parsedWindows[lvl] = EscalationWindow.fromMap(
             Map<String, dynamic>.from(v),
             fallbackValue: fallback.value,
@@ -364,6 +372,13 @@ class UserProfile {
       level3ThresholdDays: l3Days,
       twoWayTimeBlocking: map['twoWayTimeBlocking'] != false,
       geminiApiKey: map['geminiApiKey']?.toString(),
+      ignoredEmailSenders: map['ignoredEmailSenders'] is List
+          ? List<String>.from(
+              (map['ignoredEmailSenders'] as List)
+                  .map((e) => e.toString().trim().toLowerCase())
+                  .where((e) => e.isNotEmpty),
+            )
+          : const [],
       vacationModeEnabled: map['vacationModeEnabled'] == true,
       vacationStartDate: rawVacStart.isNotEmpty ? DateTime.tryParse(rawVacStart) : null,
       vacationEndDate: rawVacEnd.isNotEmpty ? DateTime.tryParse(rawVacEnd) : null,

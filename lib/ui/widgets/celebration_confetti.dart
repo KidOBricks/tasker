@@ -85,6 +85,11 @@ class CelebrationConfettiOverlayState extends State<CelebrationConfettiOverlay>
       HapticFeedback.mediumImpact();
     } catch (_) {}
 
+    // Honor OS Reduce Motion accessibility setting
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      return;
+    }
+
     final size = MediaQuery.of(context).size;
     final width = size.width;
     final height = size.height;

@@ -130,13 +130,19 @@ func (s *Service) RegisterRoutes(se *core.ServeEvent) {
 	// Manual sync trigger for the signed-in user
 	se.Router.POST("/api/integrations/sync", s.handleSyncNow).Bind(apis.RequireAuth("users"))
 
-	// Google Calendar selection & bulk AI task parsing
+	// Google Calendar selection, per-account multi-account controls & bulk AI task parsing
 	se.Router.GET("/api/integrations/google/calendars", s.handleListGoogleCalendars).Bind(apis.RequireAuth("users"))
 	se.Router.PUT("/api/integrations/google/calendars", s.handleSetGoogleCalendars).Bind(apis.RequireAuth("users"))
+	se.Router.GET("/api/integrations/accounts/{id}/calendars", s.handleListAccountCalendars).Bind(apis.RequireAuth("users"))
+	se.Router.PATCH("/api/integrations/accounts/{id}", s.handleUpdateAccount).Bind(apis.RequireAuth("users"))
+	se.Router.DELETE("/api/integrations/accounts/{id}", s.handleDeleteAccount).Bind(apis.RequireAuth("users"))
 	se.Router.POST("/api/tasks/parse-bulk", s.handleParseBulkTasks).Bind(apis.RequireAuth("users"))
 
 	// Trusted taskgivers & public /give/{token} links
 	s.registerTaskgiverRoutes(se)
+
+	// Owner REST API, API key management, and Streamable HTTP MCP (Owner + Taskgiver)
+	s.registerAgentAPIRoutes(se)
 }
 
 func (s *Service) RegisterCron() {
@@ -160,9 +166,11 @@ func (s *Service) handleStatus(e *core.RequestEvent) error {
 		return e.InternalServerError("failed to query connections", err)
 	}
 
+	googleAccounts := make([]map[string]any, 0)
 	out := map[string]any{
-		"google":    nil,
-		"microsoft": nil,
+		"google":         nil,
+		"googleAccounts": googleAccounts,
+		"microsoft":      nil,
 		"configured": map[string]bool{
 			"google":    s.GoogleCfg != nil,
 			"microsoft": s.MsCfg != nil,
@@ -171,14 +179,27 @@ func (s *Service) handleStatus(e *core.RequestEvent) error {
 
 	for _, rec := range records {
 		prov := rec.GetString("provider")
-		out[prov] = map[string]any{
-			"provider":     prov,
-			"email":        rec.GetString("accountEmail"),
-			"displayName":  rec.GetString("displayName"),
-			"isConnected":  true,
-			"lastSyncedAt": rec.GetString("lastSyncedAt"),
+		item := map[string]any{
+			"id":                  rec.Id,
+			"provider":            prov,
+			"email":               rec.GetString("accountEmail"),
+			"displayName":         rec.GetString("displayName"),
+			"isConnected":         true,
+			"syncCalendar":        connSyncEnabled(rec, "syncCalendar"),
+			"syncEmail":           connSyncEnabled(rec, "syncEmail"),
+			"selectedCalendarIds": selectedCalendarIDsFromConn(rec),
+			"lastSyncedAt":        rec.GetString("lastSyncedAt"),
+		}
+		if prov == "google" {
+			googleAccounts = append(googleAccounts, item)
+			if out["google"] == nil {
+				out["google"] = item
+			}
+		} else {
+			out[prov] = item
 		}
 	}
+	out["googleAccounts"] = googleAccounts
 	return e.JSON(http.StatusOK, out)
 }
 
@@ -206,7 +227,8 @@ func (s *Service) handleStartOAuth(e *core.RequestEvent) error {
 
 	opts := []oauth2.AuthCodeOption{oauth2.AccessTypeOffline}
 	if provider == "google" {
-		opts = append(opts, oauth2.SetAuthURLParam("prompt", "consent"))
+		// select_account lets users connect additional Google accounts cleanly
+		opts = append(opts, oauth2.SetAuthURLParam("prompt", "select_account consent"))
 	}
 	authURL := cfg.AuthCodeURL(state, opts...)
 
@@ -335,6 +357,14 @@ func (s *Service) SyncUser(ctx context.Context, userID string) (SyncStats, error
 	}
 
 	now := time.Now().UTC()
+	ignoredSenders := s.loadIgnoredEmailSenders(userID)
+	googleCount := 0
+	for _, c := range conns {
+		if c.GetString("provider") == "google" {
+			googleCount++
+		}
+	}
+
 	for _, conn := range conns {
 		prov := conn.GetString("provider")
 		accessToken, err := s.ensureFreshAccessToken(ctx, conn)
@@ -345,19 +375,36 @@ func (s *Service) SyncUser(ctx context.Context, userID string) (SyncStats, error
 
 		switch prov {
 		case "google":
-			calIDs := selectedCalendarIDsFromConn(conn)
-			events, err := FetchGoogleCalendarEvents(ctx, s.HTTPClient, s.Endpoints.GoogleAPIBase, accessToken, now, calIDs...)
-			if err != nil {
-				stats.Errors = append(stats.Errors, fmt.Sprintf("google calendar: %v", err))
-			} else {
-				stats.EventsSynced += s.upsertExternalEvents(userID, events, calIDs)
+			acctEmail := strings.TrimSpace(conn.GetString("accountEmail"))
+			if connSyncEnabled(conn, "syncCalendar") {
+				calIDs := selectedCalendarIDsFromConn(conn)
+				events, err := FetchGoogleCalendarEvents(ctx, s.HTTPClient, s.Endpoints.GoogleAPIBase, accessToken, now, calIDs...)
+				if err != nil {
+					stats.Errors = append(stats.Errors, fmt.Sprintf("google calendar (%s): %v", acctEmail, err))
+				} else {
+					if googleCount > 1 && acctEmail != "" {
+						for i := range events {
+							events[i].ExternalID = acctEmail + "::" + events[i].ExternalID
+							if events[i].CalendarName != "" {
+								events[i].CalendarName = events[i].CalendarName + " (" + acctEmail + ")"
+							}
+						}
+					}
+					var pruneCalIDs []string
+					if googleCount <= 1 {
+						pruneCalIDs = calIDs
+					}
+					stats.EventsSynced += s.upsertExternalEvents(userID, events, pruneCalIDs)
+				}
 			}
 
-			emails, err := FetchGmailUnreadMessages(ctx, s.HTTPClient, s.Endpoints.GoogleAPIBase, accessToken)
-			if err != nil {
-				stats.Errors = append(stats.Errors, fmt.Sprintf("gmail: %v", err))
-			} else {
-				stats.SuggestionsSynced += s.upsertSuggestionsFromEmails(ctx, userID, emails, now)
+			if connSyncEnabled(conn, "syncEmail") {
+				emails, err := FetchGmailUnreadMessages(ctx, s.HTTPClient, s.Endpoints.GoogleAPIBase, accessToken)
+				if err != nil {
+					stats.Errors = append(stats.Errors, fmt.Sprintf("gmail (%s): %v", acctEmail, err))
+				} else {
+					stats.SuggestionsSynced += s.upsertSuggestionsFromEmails(ctx, userID, emails, ignoredSenders, now)
+				}
 			}
 		case "microsoft":
 			events, err := FetchMicrosoftCalendarEvents(ctx, s.HTTPClient, s.Endpoints.MicrosoftAPIBase, accessToken, now)
@@ -422,16 +469,27 @@ func (s *Service) saveConnectionTokens(userID, provider, email, displayName stri
 		return err
 	}
 
-	existing, _ := s.App.FindFirstRecordByFilter(
-		"oauth_connections",
-		"user = {:uid} && provider = {:prov}",
-		map[string]any{"uid": userID, "prov": provider},
-	)
+	var existing *core.Record
+	if provider == "google" && strings.TrimSpace(email) != "" {
+		existing, _ = s.App.FindFirstRecordByFilter(
+			"oauth_connections",
+			"user = {:uid} && provider = 'google' && accountEmail = {:em}",
+			map[string]any{"uid": userID, "em": strings.TrimSpace(email)},
+		)
+	} else {
+		existing, _ = s.App.FindFirstRecordByFilter(
+			"oauth_connections",
+			"user = {:uid} && provider = {:prov}",
+			map[string]any{"uid": userID, "prov": provider},
+		)
+	}
 	rec := existing
 	if rec == nil {
 		rec = core.NewRecord(col)
 		rec.Set("user", userID)
 		rec.Set("provider", provider)
+		rec.Set("syncCalendar", true)
+		rec.Set("syncEmail", provider == "google")
 	}
 
 	encAccess, err := crypto.Encrypt(tok.AccessToken, s.EncKey)
@@ -485,15 +543,116 @@ func selectedCalendarIDsFromConn(conn *core.Record) []string {
 	return ids
 }
 
-func (s *Service) handleListGoogleCalendars(e *core.RequestEvent) error {
-	conn, err := s.App.FindFirstRecordByFilter(
-		"oauth_connections",
-		"user = {:uid} && provider = 'google'",
-		map[string]any{"uid": e.Auth.Id},
-	)
-	if err != nil || conn == nil {
-		return e.BadRequestError("google account is not connected", err)
+func connSyncEnabled(conn *core.Record, field string) bool {
+	// Existing rows created before syncCalendar/syncEmail fields default to enabled.
+	if conn.GetString("lastSyncedAt") == "" && !conn.GetBool("syncCalendar") && !conn.GetBool("syncEmail") {
+		return true
 	}
+	if !conn.GetBool("syncCalendar") && !conn.GetBool("syncEmail") && conn.GetString("provider") == "google" {
+		// If both are false only treat as explicitly disabled if updated after field existed;
+		// new records explicitly set syncCalendar=true, syncEmail=true.
+		return false
+	}
+	return conn.GetBool(field)
+}
+
+func (s *Service) loadIgnoredEmailSenders(userID string) []string {
+	rec, err := s.App.FindFirstRecordByFilter(
+		"user_profiles",
+		"user = {:uid}",
+		map[string]any{"uid": userID},
+	)
+	if err != nil || rec == nil {
+		return nil
+	}
+	raw := rec.Get("ignoredEmailSenders")
+	var out []string
+	switch v := raw.(type) {
+	case []string:
+		out = v
+	case []any:
+		for _, item := range v {
+			if str, ok := item.(string); ok && strings.TrimSpace(str) != "" {
+				out = append(out, strings.TrimSpace(strings.ToLower(str)))
+			}
+		}
+	default:
+		if txt := strings.TrimSpace(rec.GetString("ignoredEmailSenders")); txt != "" && txt != "null" {
+			_ = json.Unmarshal([]byte(txt), &out)
+		}
+	}
+	return out
+}
+
+func (s *Service) handleListAccountCalendars(e *core.RequestEvent) error {
+	conn, err := s.App.FindRecordById("oauth_connections", e.Request.PathValue("id"))
+	if err != nil || conn == nil || conn.GetString("user") != e.Auth.Id {
+		return e.NotFoundError("account not found", err)
+	}
+	if conn.GetString("provider") != "google" {
+		return e.BadRequestError("calendar picker is only supported for google accounts", nil)
+	}
+	return s.listCalendarsForConn(e, conn)
+}
+
+func (s *Service) handleUpdateAccount(e *core.RequestEvent) error {
+	conn, err := s.App.FindRecordById("oauth_connections", e.Request.PathValue("id"))
+	if err != nil || conn == nil || conn.GetString("user") != e.Auth.Id {
+		return e.NotFoundError("account not found", err)
+	}
+	var body struct {
+		SyncCalendar *bool    `json:"syncCalendar"`
+		SyncEmail    *bool    `json:"syncEmail"`
+		CalendarIDs  []string `json:"calendarIds"`
+	}
+	if err := e.BindBody(&body); err != nil {
+		return e.BadRequestError("invalid body", err)
+	}
+	if body.SyncCalendar != nil {
+		conn.Set("syncCalendar", *body.SyncCalendar)
+	}
+	if body.SyncEmail != nil {
+		conn.Set("syncEmail", *body.SyncEmail)
+	}
+	if body.CalendarIDs != nil {
+		clean := make([]string, 0, len(body.CalendarIDs))
+		seen := map[string]bool{}
+		for _, id := range body.CalendarIDs {
+			trimmed := strings.TrimSpace(id)
+			if trimmed != "" && !seen[trimmed] {
+				seen[trimmed] = true
+				clean = append(clean, trimmed)
+			}
+		}
+		if len(clean) == 0 {
+			clean = []string{"primary"}
+		}
+		conn.Set("selectedCalendarIds", clean)
+	}
+	if err := s.App.Save(conn); err != nil {
+		return e.InternalServerError("failed to update account", err)
+	}
+	return e.JSON(http.StatusOK, map[string]any{
+		"id":                  conn.Id,
+		"email":               conn.GetString("accountEmail"),
+		"syncCalendar":        conn.GetBool("syncCalendar"),
+		"syncEmail":           conn.GetBool("syncEmail"),
+		"selectedCalendarIds": selectedCalendarIDsFromConn(conn),
+	})
+}
+
+func (s *Service) handleDeleteAccount(e *core.RequestEvent) error {
+	conn, err := s.App.FindRecordById("oauth_connections", e.Request.PathValue("id"))
+	if err != nil || conn == nil || conn.GetString("user") != e.Auth.Id {
+		return e.NotFoundError("account not found", err)
+	}
+	if err := s.App.Delete(conn); err != nil {
+		return e.InternalServerError("failed to disconnect account", err)
+	}
+	return e.JSON(http.StatusOK, map[string]bool{"disconnected": true})
+}
+
+func (s *Service) listCalendarsForConn(e *core.RequestEvent, conn *core.Record) error {
 	accessToken, err := s.ensureFreshAccessToken(e.Request.Context(), conn)
 	if err != nil {
 		return e.Error(http.StatusBadGateway, "failed to refresh google token", err)
@@ -525,6 +684,18 @@ func (s *Service) handleListGoogleCalendars(e *core.RequestEvent) error {
 		"calendars":   items,
 		"selectedIds": selected,
 	})
+}
+
+func (s *Service) handleListGoogleCalendars(e *core.RequestEvent) error {
+	conn, err := s.App.FindFirstRecordByFilter(
+		"oauth_connections",
+		"user = {:uid} && provider = 'google'",
+		map[string]any{"uid": e.Auth.Id},
+	)
+	if err != nil || conn == nil {
+		return e.BadRequestError("google account is not connected", err)
+	}
+	return s.listCalendarsForConn(e, conn)
 }
 
 func (s *Service) handleSetGoogleCalendars(e *core.RequestEvent) error {
@@ -650,13 +821,17 @@ func (s *Service) upsertExternalEvents(userID string, events []CalendarEventDTO,
 	return count
 }
 
-func (s *Service) upsertSuggestionsFromEmails(ctx context.Context, userID string, emails []EmailMessageDTO, now time.Time) int {
+func (s *Service) upsertSuggestionsFromEmails(ctx context.Context, userID string, emails []EmailMessageDTO, ignoredSenders []string, now time.Time) int {
 	col, err := s.App.FindCollectionByNameOrId("task_suggestions")
 	if err != nil {
 		return 0
 	}
 	count := 0
 	for _, em := range emails {
+		if llm.IsLikelyNoiseEmail(em.Sender, em.Subject, em.Snippet, em.Headers, ignoredSenders) {
+			continue
+		}
+
 		existing, _ := s.App.FindFirstRecordByFilter(
 			"task_suggestions",
 			"user = {:uid} && emailId = {:eid}",
@@ -672,8 +847,9 @@ func (s *Service) upsertSuggestionsFromEmails(ctx context.Context, userID string
 			Sender:  em.Sender,
 			Subject: em.Subject,
 			Snippet: em.Snippet,
+			Headers: em.Headers,
 		})
-		if err != nil {
+		if err != nil || !extracted.IsTaskActionable() {
 			continue
 		}
 

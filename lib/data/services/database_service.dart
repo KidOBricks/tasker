@@ -327,6 +327,7 @@ class DatabaseService {
           'level3WindowValue': payload['level3WindowValue'] ?? 1,
           'level3WindowUnit': payload['level3WindowUnit'] ?? 'days',
           'escalationWindows': payload['escalationWindows'] ?? const {},
+          'ignoredEmailSenders': payload['ignoredEmailSenders'] ?? const [],
           'twoWayTimeBlocking': payload['twoWayTimeBlocking'] == true,
           'vacationModeEnabled': payload['vacationModeEnabled'] == true,
           'vacationStartDate': payload['vacationStartDate'] ?? '',

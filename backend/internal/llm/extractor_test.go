@@ -113,3 +113,56 @@ func TestBulkExtractGeminiAndHeuristic(t *testing.T) {
 		t.Fatalf("unexpected heuristic drafts: %+v", hDrafts)
 	}
 }
+
+func TestStrictNoiseEmailFilterAndNoHeuristicSpamFallback(t *testing.T) {
+	if !IsLikelyNoiseEmail("deals@shop.com", "50% off flash sale", "Limited time", nil, nil) {
+		t.Fatal("expected promo email to be flagged as noise")
+	}
+	if !IsLikelyNoiseEmail("alice@company.com", "Weekly updates", "Read more", map[string]string{"list-unsubscribe": "<mailto:unsub@company.com>"}, nil) {
+		t.Fatal("expected List-Unsubscribe header to be flagged as noise")
+	}
+	if !IsLikelyNoiseEmail("noreply@bank.com", "Your verification code is 123456", "Expires in 5m", nil, nil) {
+		t.Fatal("expected OTP email to be flagged as noise")
+	}
+	if !IsLikelyNoiseEmail("boss@acme.com", "Quick note", "Check this", nil, []string{"boss@acme.com"}) {
+		t.Fatal("expected user-ignored sender to be flagged as noise")
+	}
+	if IsLikelyNoiseEmail("prof@tue.nl", "Please submit FBP draft by Friday", "Upload to Canvas before 17:00", nil, nil) {
+		t.Fatal("expected genuine actionable email to pass noise filter")
+	}
+
+	// Verify ResilientExtractor respects isActionable=false without falling back to heuristic
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		resp := map[string]any{
+			"candidates": []map[string]any{
+				{
+					"content": map[string]any{
+						"parts": []map[string]string{
+							{"text": `{"isActionable":false,"title":"","description":""}`},
+						},
+					},
+				},
+			},
+		}
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+	defer srv.Close()
+
+	ext := NewExtractorFromConfig(Config{
+		Provider: "gemini",
+		APIKey:   "test-key",
+		BaseURL:  srv.URL,
+	}, srv.Client())
+
+	s, err := ext.Extract(context.Background(), EmailInput{
+		Sender:  "updates@service.com",
+		Subject: "FYI: Maintenance window complete",
+		Snippet: "No action needed",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if s.IsTaskActionable() {
+		t.Fatalf("expected non-actionable suggestion, got %+v", s)
+	}
+}

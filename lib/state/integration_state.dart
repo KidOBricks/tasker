@@ -19,6 +19,7 @@ final notificationServiceProvider = Provider<NotificationService>((ref) {
 // Connected Accounts State
 class ConnectedAccountsState {
   final ConnectedAccountInfo? google;
+  final List<ConnectedAccountInfo> googleAccounts;
   final ConnectedAccountInfo? outlook;
   final bool googleConfigured;
   final bool outlookConfigured;
@@ -26,17 +27,20 @@ class ConnectedAccountsState {
 
   const ConnectedAccountsState({
     this.google,
+    this.googleAccounts = const [],
     this.outlook,
     this.googleConfigured = false,
     this.outlookConfigured = false,
     this.isLoading = false,
   });
 
-  bool get isGmailConnected => google?.isConnected == true;
+  bool get isGmailConnected =>
+      googleAccounts.any((a) => a.isConnected && a.syncEmail) || google?.isConnected == true;
 
   ConnectedAccountsState copyWith({
     ConnectedAccountInfo? google,
     bool clearGoogle = false,
+    List<ConnectedAccountInfo>? googleAccounts,
     ConnectedAccountInfo? outlook,
     bool clearOutlook = false,
     bool? googleConfigured,
@@ -45,6 +49,7 @@ class ConnectedAccountsState {
   }) =>
       ConnectedAccountsState(
         google: clearGoogle ? null : (google ?? this.google),
+        googleAccounts: googleAccounts ?? this.googleAccounts,
         outlook: clearOutlook ? null : (outlook ?? this.outlook),
         googleConfigured: googleConfigured ?? this.googleConfigured,
         outlookConfigured: outlookConfigured ?? this.outlookConfigured,
@@ -53,12 +58,16 @@ class ConnectedAccountsState {
 }
 
 class ConnectedAccountsNotifier extends Notifier<ConnectedAccountsState> {
+  bool _autoSyncedThisSession = false;
+
   @override
   ConnectedAccountsState build() {
     final user = ref.watch(authProvider);
     ref.watch(cloudDataRevisionProvider);
     if (user != null) {
       Future.microtask(refreshStatus);
+    } else {
+      _autoSyncedThisSession = false;
     }
     return const ConnectedAccountsState();
   }
@@ -74,11 +83,24 @@ class ConnectedAccountsNotifier extends Notifier<ConnectedAccountsState> {
     final snapshot = await calService.fetchConnectionStatus();
     state = ConnectedAccountsState(
       google: snapshot.google,
+      googleAccounts: snapshot.googleAccounts,
       outlook: snapshot.microsoft,
       googleConfigured: snapshot.googleConfigured,
       outlookConfigured: snapshot.microsoftConfigured,
       isLoading: false,
     );
+
+    // Auto-scan connected accounts once on app open without blocking UI.
+    if (!_autoSyncedThisSession && (snapshot.googleAccounts.isNotEmpty || snapshot.microsoft != null)) {
+      _autoSyncedThisSession = true;
+      Future.microtask(() async {
+        try {
+          await calService.triggerServerSync();
+          await ref.read(databaseServiceProvider).performCloudSync(userId: user.id);
+          await ref.read(externalEventsProvider.notifier).refreshEvents();
+        } catch (_) {}
+      });
+    }
   }
 
   Future<void> connectProvider(String provider) async {
@@ -101,6 +123,29 @@ class ConnectedAccountsNotifier extends Notifier<ConnectedAccountsState> {
     await calService.disconnectAccount('google');
     await refreshStatus();
     await ref.read(externalEventsProvider.notifier).refreshEvents();
+  }
+
+  Future<void> disconnectAccountById(String accountId) async {
+    final calService = ref.read(calendarIntegrationServiceProvider);
+    await calService.disconnectAccountById(accountId);
+    await refreshStatus();
+    await ref.read(externalEventsProvider.notifier).refreshEvents();
+  }
+
+  Future<void> updateAccountSettings(
+    String accountId, {
+    bool? syncCalendar,
+    bool? syncEmail,
+    List<String>? calendarIds,
+  }) async {
+    final calService = ref.read(calendarIntegrationServiceProvider);
+    await calService.updateConnectedAccount(
+      accountId,
+      syncCalendar: syncCalendar,
+      syncEmail: syncEmail,
+      calendarIds: calendarIds,
+    );
+    await refreshStatus();
   }
 
   Future<void> disconnectOutlook() async {

@@ -2,13 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class AppColors {
-  // Semantic priority & status hues tuned to Warm Graphite
-  static const Color level3 = Color(0xFFE5484D); // Crimson urgency
-  static const Color level2 = Color(0xFFE09F3E); // Warm amber approaching
+  // Semantic priority & status hues tuned to Warm Graphite (Levels 1–5)
+  static const Color level5 = Color(0xFFE5484D); // Crimson emergency
+  static const Color level4 = Color(0xFFF07148); // Burnt coral critical
+  static const Color level3 = Color(0xFFE5484D); // Crimson urgency (3-level default)
+  static const Color level3Scale = Color(0xFFE09F3E); // Warm amber (4–5 level scale)
+  static const Color level2 = Color(0xFFE09F3E); // Warm amber approaching (3-level default)
+  static const Color level2Scale = Color(0xFF3CA89C); // Mineral teal (4–5 level scale)
   static const Color level1 = Color(0xFF5E94D4); // Calm cobalt low
   static const Color overdue = Color(0xFFE5484D); // Overdue / destructive
   static const Color inProgress = Color(0xFF3EB489); // Sage emerald active/done
-  static const Color ignored = Color(0xFF7D7870); // Muted warm grey
+  static const Color ignored = Color(0xFF9B968E); // AA-safe muted warm grey
 
   // Warm Graphite neutral ramp
   static const Color sidebar = Color(0xFF111110);
@@ -18,15 +22,57 @@ class AppColors {
   static const Color border = Color(0x17EFECE6); // ~9% warm ivory hairline
   static const Color borderStrong = Color(0x2AEFECE6);
 
-  // Three text roles
+  // Three text roles (all >= WCAG AA 4.5:1 on #1D1D1B surface)
   static const Color textPrimary = Color(0xFFEFECE6);
-  static const Color textSecondary = Color(0xFFA8A39B);
-  static const Color textMuted = Color(0xFF7D7870);
+  static const Color textSecondary = Color(0xFFB5B0A8);
+  static const Color textMuted = Color(0xFF9B968E); // ~5.8:1 on #1D1D1B
 
   // Single selection/status accent + off-white primary button
   static const Color primary = Color(0xFF3CA89C); // Mineral teal
   static const Color actionBg = Color(0xFFEFECE6);
   static const Color actionFg = Color(0xFF141413);
+
+  /// Distinct progressive color for any priority level (1..5).
+  static Color forPriorityLevel(int level, {int totalLevels = 3}) {
+    if (totalLevels <= 3) {
+      if (level >= 3) return level3;
+      if (level == 2) return level2;
+      return level1;
+    }
+    if (totalLevels == 4) {
+      switch (level) {
+        case 4:
+          return level5;
+        case 3:
+          return level4;
+        case 2:
+          return level3Scale;
+        default:
+          return level1;
+      }
+    }
+    switch (level) {
+      case 5:
+        return level5;
+      case 4:
+        return level4;
+      case 3:
+        return level3Scale;
+      case 2:
+        return level2Scale;
+      default:
+        return level1;
+    }
+  }
+
+  /// Distinct icon for any priority level (1..5).
+  static IconData iconForPriorityLevel(int level, {int totalLevels = 3}) {
+    if (level >= totalLevels) return Icons.priority_high_rounded;
+    if (totalLevels >= 4 && level == totalLevels - 1) return Icons.keyboard_double_arrow_up_rounded;
+    if (level >= 3) return Icons.keyboard_arrow_up_rounded;
+    if (level == 2) return Icons.drag_handle_rounded;
+    return Icons.arrow_downward_rounded;
+  }
 }
 
 class AppTheme {

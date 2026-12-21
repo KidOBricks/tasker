@@ -7,6 +7,7 @@ import 'package:task_calendar_sync/ui/theme/app_theme.dart';
 class TaskItemTile extends StatefulWidget {
   final TaskItem task;
   final List<CategoryItem> categories;
+  final int totalImportanceLevels;
   final VoidCallback onTap;
   final VoidCallback onToggleComplete;
   final VoidCallback onToggleInProgress;
@@ -18,6 +19,7 @@ class TaskItemTile extends StatefulWidget {
     super.key,
     required this.task,
     required this.categories,
+    this.totalImportanceLevels = 3,
     required this.onTap,
     required this.onToggleComplete,
     required this.onToggleInProgress,
@@ -37,9 +39,10 @@ class _TaskItemTileState extends State<TaskItemTile> {
 
   Color _getPriorityColor() {
     if (task.isOverdue) return AppColors.overdue;
-    if (task.effectiveImportance >= 3) return AppColors.level3;
-    if (task.effectiveImportance == 2) return AppColors.level2;
-    return AppColors.level1;
+    return AppColors.forPriorityLevel(
+      task.effectiveImportance,
+      totalLevels: widget.totalImportanceLevels,
+    );
   }
 
   void _handleComplete(BuildContext context) {
@@ -50,6 +53,8 @@ class _TaskItemTileState extends State<TaskItemTile> {
   Widget build(BuildContext context) {
     final priorityColor = _getPriorityColor();
     final isInProgress = task.isInProgress;
+    final isMobile = MediaQuery.of(context).size.width < 600;
+    final actionMinSize = isMobile ? 44.0 : 32.0;
 
     final borderColor = isInProgress
         ? AppColors.inProgress.withValues(alpha: 0.45)
@@ -186,7 +191,7 @@ class _TaskItemTileState extends State<TaskItemTile> {
                               borderRadius: BorderRadius.circular(6),
                               onTap: () => setState(() => _subtasksExpanded = !_subtasksExpanded),
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                padding: EdgeInsets.symmetric(horizontal: 6, vertical: isMobile ? 8 : 3),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
@@ -220,7 +225,7 @@ class _TaskItemTileState extends State<TaskItemTile> {
                     IconButton(
                       tooltip: isInProgress ? 'Unmark in progress' : 'Mark in progress',
                       onPressed: widget.onToggleInProgress,
-                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                      constraints: BoxConstraints(minWidth: actionMinSize, minHeight: actionMinSize),
                       padding: EdgeInsets.zero,
                       style: IconButton.styleFrom(
                         backgroundColor: isInProgress

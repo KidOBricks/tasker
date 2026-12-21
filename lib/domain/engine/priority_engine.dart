@@ -59,15 +59,25 @@ class PriorityEngine {
     );
   }
 
-  /// Calculates smart default due date when creating a new task based on importance:
-  /// - Level 3+: End of tomorrow (23:59:59)
-  /// - Level 2: 7 days away (23:59:59)
-  /// - Level 1: No due date (null)
+  /// Calculates smart default due date when creating a new task based on importance.
+  /// When [profile] is provided, uses the user's configured escalation windows
+  /// (including optional Level 1 window if configured).
   static DateTime? getDefaultDueDateForImportance(
     int importance, {
+    UserProfile? profile,
     DateTime? currentTime,
   }) {
     final now = currentTime ?? DateTime.now();
+
+    if (profile != null) {
+      if (importance <= 1) {
+        final l1Window = profile.escalationWindows[1];
+        if (l1Window == null) return null;
+        return _dueDateFromWindow(now, l1Window);
+      }
+      final clamped = importance.clamp(2, profile.numImportanceLevels);
+      return _dueDateFromWindow(now, profile.getEscalationWindow(clamped));
+    }
 
     if (importance >= 3) {
       final tomorrow = now.add(const Duration(days: 1));
@@ -76,9 +86,17 @@ class PriorityEngine {
       final target = now.add(const Duration(days: 7));
       return DateTime(target.year, target.month, target.day, 23, 59, 59);
     } else {
-      // Level 1: No due date
       return null;
     }
+  }
+
+  static DateTime _dueDateFromWindow(DateTime now, EscalationWindow window) {
+    final target = now.add(window.duration);
+    if (window.unit == 'minutes' || window.unit == 'hours') {
+      // Truncate seconds so diff <= threshold duration immediately on creation.
+      return DateTime(target.year, target.month, target.day, target.hour, target.minute);
+    }
+    return DateTime(target.year, target.month, target.day, 23, 59, 59);
   }
 
   /// Sorts tasks with highest priority and earliest due dates first.

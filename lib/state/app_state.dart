@@ -50,6 +50,7 @@ class ProfileNotifier extends Notifier<UserProfile> {
     int? level3ThresholdDays,
     bool? twoWayTimeBlocking,
     String? geminiApiKey,
+    List<String>? ignoredEmailSenders,
     bool? vacationModeEnabled,
     DateTime? vacationStartDate,
     bool clearVacationStartDate = false,
@@ -81,6 +82,7 @@ class ProfileNotifier extends Notifier<UserProfile> {
       level3ThresholdDays: level3ThresholdDays,
       twoWayTimeBlocking: twoWayTimeBlocking,
       geminiApiKey: geminiApiKey,
+      ignoredEmailSenders: ignoredEmailSenders,
       vacationModeEnabled: vacationModeEnabled,
       vacationStartDate: vacationStartDate,
       clearVacationStartDate: clearVacationStartDate,
@@ -165,6 +167,20 @@ class ProfileNotifier extends Notifier<UserProfile> {
       list.add(choreId);
     }
     await updateSettings(vacationFrozenChoreIds: list);
+  }
+
+  Future<void> addIgnoredEmailSender(String sender) async {
+    final normalized = sender.trim().toLowerCase();
+    if (normalized.isEmpty) return;
+    if (state.ignoredEmailSenders.contains(normalized)) return;
+    await updateSettings(ignoredEmailSenders: [...state.ignoredEmailSenders, normalized]);
+  }
+
+  Future<void> removeIgnoredEmailSender(String sender) async {
+    final normalized = sender.trim().toLowerCase();
+    await updateSettings(
+      ignoredEmailSenders: state.ignoredEmailSenders.where((s) => s != normalized).toList(),
+    );
   }
 }
 
@@ -662,16 +678,23 @@ class SectionedTasks {
   });
 }
 
+// Periodic 60s ticker so approaching deadlines escalate automatically without manual edits.
+final clockTickProvider = StreamProvider<DateTime>((ref) {
+  return Stream<DateTime>.periodic(const Duration(minutes: 1), (_) => DateTime.now());
+});
+
 final sectionedTasksProvider = Provider<SectionedTasks>((ref) {
   final allTasks = ref.watch(tasksProvider);
   final activeCat = ref.watch(activeCategoryTabProvider);
   final profile = ref.watch(profileProvider);
-  final now = DateTime.now();
+  final now = ref.watch(clockTickProvider).value ?? DateTime.now();
 
   var activeTasks = allTasks.where((t) => !t.isCompleted && !t.isIgnored).toList();
 
   if (activeCat != 'all') {
-    activeTasks = activeTasks.where((t) => t.categoryId == activeCat).toList();
+    activeTasks = activeTasks
+        .where((t) => t.categoryId == activeCat || t.categoryId == 'all')
+        .toList();
   }
 
   final evaluated = activeTasks.map((t) => PriorityEngine.evaluate(t, profile, currentTime: now)).toList();

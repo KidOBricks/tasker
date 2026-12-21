@@ -30,6 +30,8 @@
 ---
 
 ## Documentation Index
+- [`docs/api-and-mcp.md`](docs/api-and-mcp.md) — REST API & Streamable HTTP MCP reference for Owner and Trusted Taskgiver AI agents.
+- [`DESIGN.md`](DESIGN.md) — Warm Graphite design system tokens, contrast ratios, and responsive rules.
 - [`docs/history-and-plan.md`](docs/history-and-plan.md) — Chronological history of work completed and next milestones.
 - [`docs/pocketbase-implementation-plan.md`](docs/pocketbase-implementation-plan.md) — Current locked production architecture & execution plan (PocketBase + Drift + OCI).
 - [`docs/architecture-and-roadmap.md`](docs/architecture-and-roadmap.md) — Original v1 `/grill-me` domain rules, data schemas, and UI specs (note: Firebase/admin.html parts were superseded by the PocketBase plan).

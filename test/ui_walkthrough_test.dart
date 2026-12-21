@@ -135,8 +135,10 @@ void main() {
     // 4. Test Navigation to Calendar Screen
     await tester.tap(find.byIcon(Icons.calendar_month_outlined));
     await tester.pumpAndSettle();
-    expect(find.text('Calendar & Integrations'), findsWidgets);
-    expect(find.textContaining('Connected Personal Calendar Accounts'), findsOneWidget);
+    expect(find.text('Calendar'), findsWidgets);
+    expect(find.text('Week'), findsOneWidget);
+    expect(find.text('Month'), findsOneWidget);
+    expect(find.textContaining('Connected Personal Calendar Accounts'), findsNothing);
 
     // 5. Test Navigation to Progress Screen
     await tester.tap(find.byIcon(Icons.bar_chart_outlined));
@@ -155,11 +157,16 @@ void main() {
     expect(find.text('Profile & Settings'), findsWidgets);
     expect(find.text('Cloud Sync & Connected Accounts'), findsOneWidget);
     expect(find.text('PocketBase Cloud Sync'), findsOneWidget);
+    final settingsScroll = find.byType(Scrollable).last;
+    await tester.scrollUntilVisible(find.text('Priority & Escalation Windows'), 300, scrollable: settingsScroll);
     expect(find.text('Priority & Escalation Windows'), findsWidgets);
+    await tester.scrollUntilVisible(find.text('Edit Auto-Scheduled Tasks'), 300, scrollable: settingsScroll);
     expect(find.text('Edit Auto-Scheduled Tasks'), findsWidgets);
-    await tester.drag(find.byType(ListView), const Offset(0, -1000));
-    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Trusted Taskgivers'), 300, scrollable: settingsScroll);
     expect(find.text('Trusted Taskgivers'), findsWidgets);
+    await tester.scrollUntilVisible(find.text('AI Agent API & MCP Access'), 300, scrollable: settingsScroll);
+    expect(find.text('AI Agent API & MCP Access'), findsWidgets);
+    await tester.scrollUntilVisible(find.text('Vacation Mode'), 300, scrollable: settingsScroll);
     expect(find.text('Vacation Mode'), findsWidgets);
   });
 }
