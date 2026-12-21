@@ -1140,13 +1140,13 @@ class _TrustedTaskgiversSectionState extends ConsumerState<_TrustedTaskgiversSec
       },
     });
     final restUrl = '${item.mcpUrl.replaceFirst('/api/mcp/give/', '/api/give/')}/tasks';
-    return '''You can assign tasks to me in Tasker (via web form, Gemini, or your AI agent).
+    return '''You can assign tasks to me in Tasker (via web form, Gemini/ChatGPT/Claude.ai, or your AI agent).
 
 Web form (for humans):
 ${item.shareUrl}
 
-Gemini Web & Mobile (Connected Apps → Custom apps → Add a custom app):
-Paste ${item.mcpUrl} as MCP Server URL (leave OAuth Client ID & Secret blank).
+Gemini, ChatGPT & Claude.ai (Web / Mobile Custom MCP Connector):
+Paste ${item.mcpUrl} as MCP Server URL (leave OAuth / authentication blank).
 
 === Copy this prompt into your AI ===
 Set up Tasker so you can assign tasks to my friend on my behalf.
@@ -1747,8 +1747,8 @@ class _ApiKeysSectionState extends ConsumerState<_ApiKeysSection> {
         },
       },
     });
-    return '''Gemini Web & Mobile (Connected Apps → Custom apps → Add a custom app):
-Paste $mcpEndpoint/k/<YOUR_TSK_KEY> as MCP Server URL (leave OAuth Client ID & Secret blank; use a dedicated revocable key).
+    return '''Gemini, ChatGPT & Claude.ai (Web / Mobile Custom MCP Connector):
+Paste $mcpEndpoint/k/<YOUR_TSK_KEY> as MCP Server URL (leave OAuth / authentication blank; mint a dedicated revocable key per app).
 
 === Copy this prompt into your AI (Owner Read/Write Access) ===
 Connect yourself to my Tasker app so you can read, create, update, and complete my tasks (and read my categories, priority settings, and calendar events).

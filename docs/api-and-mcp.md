@@ -78,12 +78,14 @@ Add `"tasker"` under `mcpServers` with a placeholder, save, then replace `tsk_PA
 ```
 Restart or reload Antigravity's MCP servers so the `tasker` tools appear.
 
-#### Gemini Web & Mobile (`gemini.google.com` Custom Connected App)
-Gemini's **Settings → Connected Apps → Custom apps → Add a custom app** form accepts an MCP Server URL without custom HTTP headers. Use the path-key URL with a dedicated revocable key (leave **OAuth Client ID** and **Client secret** blank):
+#### Gemini, ChatGPT & Claude.ai (Web / Mobile Custom Connectors)
+Web and mobile AI apps that accept a Streamable HTTP MCP Server URL without custom HTTP headers can connect using the path-key URL (leave OAuth / authentication blank, and create a separate revocable key per app):
 ```text
 https://<your-tasker-host>/api/mcp/k/<YOUR_TSK_KEY>
 ```
-*(Create a separate key named `gemini` in Tasker Settings so you can revoke it independently anytime.)*
+- **Gemini Web & Mobile:** Settings → Connected Apps → Custom apps → Add a custom app
+- **ChatGPT:** Settings → Connectors / Apps (Developer Mode) → Create MCP Connector → No authentication
+- **Claude.ai / Claude Mobile:** Settings → Connectors → Add custom connector
 
 #### Cursor / Windsurf / Claude / Generic Streamable HTTP MCP Clients
 ```json
@@ -194,8 +196,11 @@ Or add the endpoint manually in your editor (replace `<TOKEN>` locally—do not 
 }
 ```
 
-#### Gemini Web & Mobile (`gemini.google.com` Custom Connected App)
-Paste `https://<your-tasker-host>/api/mcp/give/<TOKEN>` into **Settings → Connected Apps → Custom apps → Add a custom app** (leave **OAuth Client ID** and **Client secret** blank).
+#### Gemini, ChatGPT & Claude.ai (Web / Mobile Custom Connectors)
+Paste `https://<your-tasker-host>/api/mcp/give/<TOKEN>` as the MCP Server URL (leave OAuth / authentication blank):
+- **Gemini Web & Mobile:** Settings → Connected Apps → Custom apps → Add a custom app
+- **ChatGPT:** Settings → Connectors / Apps (Developer Mode) → Create MCP Connector → No authentication
+- **Claude.ai / Claude Mobile:** Settings → Connectors → Add custom connector
 
 #### Cursor / Windsurf / Claude / Generic Streamable HTTP MCP Clients
 ```json
