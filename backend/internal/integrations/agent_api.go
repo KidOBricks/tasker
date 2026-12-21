@@ -35,12 +35,20 @@ func (s *Service) registerAgentAPIRoutes(se *core.ServeEvent) {
 	se.Router.GET("/api/v1/profile", s.handleAPIGetProfile)
 	se.Router.GET("/api/v1/events", s.handleAPIListEvents)
 
-	// Owner Streamable HTTP MCP endpoint
+	// Owner Streamable HTTP MCP endpoint (Bearer header or path-key for headerless web connectors like Gemini Custom Apps)
 	se.Router.POST("/api/mcp", s.handleOwnerMCP)
+	se.Router.POST("/api/mcp/k/{key}", s.handleOwnerMCP)
+	se.Router.GET("/api/mcp", handleMCPMethodNotAllowed)
+	se.Router.GET("/api/mcp/k/{key}", handleMCPMethodNotAllowed)
 
 	// Scoped Trusted Taskgiver REST list + Streamable HTTP MCP endpoint
 	se.Router.GET("/api/give/{token}/tasks", s.handleTaskgiverListTasks)
 	se.Router.POST("/api/mcp/give/{token}", s.handleTaskgiverMCP)
+	se.Router.GET("/api/mcp/give/{token}", handleMCPMethodNotAllowed)
+}
+
+func handleMCPMethodNotAllowed(e *core.RequestEvent) error {
+	return e.NoContent(http.StatusMethodNotAllowed)
 }
 
 type apiKeyAuth struct {
@@ -56,6 +64,8 @@ func (s *Service) authenticateAPIKey(e *core.RequestEvent, requireWrite bool) (*
 		rawKey = strings.TrimSpace(authHeader[7:])
 	} else if hdr := strings.TrimSpace(e.Request.Header.Get("X-API-Key")); hdr != "" {
 		rawKey = hdr
+	} else if pathKey := strings.TrimSpace(e.Request.PathValue("key")); pathKey != "" {
+		rawKey = pathKey
 	}
 	if rawKey == "" {
 		return nil, errors.New("missing Bearer API key")
