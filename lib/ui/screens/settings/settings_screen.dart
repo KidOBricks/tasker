@@ -1139,11 +1139,14 @@ class _TrustedTaskgiversSectionState extends ConsumerState<_TrustedTaskgiversSec
         },
       },
     });
-    final restUrl = item.mcpUrl.replaceFirst('/api/mcp/give/', '/api/give/') + '/tasks';
-    return '''You can assign tasks to me in Tasker (via web form or through your AI agent).
+    final restUrl = '${item.mcpUrl.replaceFirst('/api/mcp/give/', '/api/give/')}/tasks';
+    return '''You can assign tasks to me in Tasker (via web form, Gemini, or your AI agent).
 
 Web form (for humans):
 ${item.shareUrl}
+
+Gemini Web & Mobile (Connected Apps → Custom apps → Add a custom app):
+Paste ${item.mcpUrl} as MCP Server URL (leave OAuth Client ID & Secret blank).
 
 === Copy this prompt into your AI ===
 Set up Tasker so you can assign tasks to my friend on my behalf.
@@ -1744,7 +1747,10 @@ class _ApiKeysSectionState extends ConsumerState<_ApiKeysSection> {
         },
       },
     });
-    return '''=== Copy this prompt into your AI (Owner Read/Write Access) ===
+    return '''Gemini Web & Mobile (Connected Apps → Custom apps → Add a custom app):
+Paste $mcpEndpoint/k/<YOUR_TSK_KEY> as MCP Server URL (leave OAuth Client ID & Secret blank; use a dedicated revocable key).
+
+=== Copy this prompt into your AI (Owner Read/Write Access) ===
 Connect yourself to my Tasker app so you can read, create, update, and complete my tasks (and read my categories, priority settings, and calendar events).
 1. Do NOT ask me to paste my API key into chat. Instead, add this placeholder entry to my local MCP config file (e.g. ~/.gemini/config/mcp_config.json, Cursor, Windsurf, Claude, or your agent config):
 $safePlaceholderJson
