@@ -1,8 +1,8 @@
 # STATE (handoff)
-Updated: 2026-12-21. Read `AGENTS.md`, `tasker/AGENTS.md`, `tasker/docs/history-and-plan.md`, and `tasker/DESIGN.md` first.
+Updated: 2026-12-22. Read `AGENTS.md`, `tasker/AGENTS.md`, `tasker/docs/history-and-plan.md`, and `tasker/DESIGN.md` first.
 
 ## Current Goal
-Tasker overhaul deployed to OCI ARM64 VM and live on **Tailscale Funnel** at `https://tasker.taile7916b.ts.net` (core priority/category fixes, Impeccable Warm Graphite polish, visual Day/Week/Month Calendar grid, multi-account Google sync + strict spam filter, Owner & Taskgiver REST API + Streamable HTTP MCP). Remaining: update Google & Microsoft OAuth redirect URIs to `https://tasker.taile7916b.ts.net` and confirm deleting the 5 unused Docker files. Keep **dish-calendar-sync** running as is.
+Deployed API key source attribution (`createdByKeyId` / `createdByKeyName`) across Go backend (REST + MCP), Drift v3 schema, PocketBase sync, and Flutter `TaskItemTile` (`via <keyName>` chip next to `From <givenByName>`) to OCI (`134.98.150.83`), ran live startup backfill (`backfilled=0 unknown=37 already_tagged=0`, 3 taskgiver-owned `task_*` rows skipped), verified live MCP create/get/delete attribution (`Antigravity Chocomel`), and pushed to `main` for signed CI release artifacts. Keep **dish-calendar-sync** running as is.
 
 ## Key Decisions & Constraints
 - Stack: Flutter client (Drift offline sync) + Go PocketBase backend (`tasker/backend/`), deployed via systemd on OCI ARM64 (Docker rollout dropped 2026-12-21).
@@ -18,6 +18,11 @@ Tasker overhaul deployed to OCI ARM64 VM and live on **Tailscale Funnel** at `ht
 - **Frontend (Flutter)**: `lib/domain/models/user_profile.dart`, `lib/domain/engine/priority_engine.dart`, `lib/data/services/database_service.dart`, `lib/data/services/calendar_integration_service.dart`, `lib/state/app_state.dart`, `lib/state/integration_state.dart`, `lib/ui/theme/app_theme.dart`, `lib/ui/widgets/duration_wheel_picker.dart`, `lib/ui/widgets/celebration_confetti.dart`, `lib/ui/screens/home/home_screen.dart`, `lib/ui/screens/home/widgets/add_edit_task_dialog.dart`, `lib/ui/screens/home/widgets/task_item_tile.dart`, `lib/ui/screens/calendar/calendar_screen.dart`, `lib/ui/screens/ideas/ideas_screen.dart`, `lib/ui/screens/settings/settings_screen.dart`, `test/unit/overhaul_fixes_test.dart` (new).
 - **Docs & Deploy**: `DESIGN.md` (new), `deploy/tailscale-funnel-setup.sh` (new), `docs/history-and-plan.md`, `STATE.md`.
 
+- **API Key Source Attribution (2026-12-22)**: `tasks` stores `createdByKeyId` + `createdByKeyName` (non-secret identity only) on REST `POST /api/v1/tasks` and MCP `create_task`; Drift bumped to `schemaVersion = 3`; `TaskItemTile` shows `via <keyName>` chip styled alongside `From <givenByName>`; `BackfillTaskAPIKeyAttribution` runs idempotently at startup and only tags legacy `task_*` rows when a single write key active window matches (leaves ambiguous rows untagged).
+- **Files modified (2026-12-22)**: `backend/internal/schema/bootstrap.go`, `backend/internal/integrations/agent_api.go`, `backend/internal/integrations/agent_api_test.go`, `backend/main.go`, `lib/domain/models/task_item.dart`, `lib/data/local/app_database.dart`, `lib/data/local/app_database.g.dart`, `lib/data/repositories/task_repository.dart`, `lib/data/services/database_service.dart`, `lib/ui/screens/home/widgets/task_item_tile.dart`, `test/unit/api_key_attribution_test.dart` (new).
+
+- **Live Deploy & Test (2026-12-22)**: Deployed ARM64 `tasker-server` + Flutter Web release (`TASKER_API_URL=https://tasker.taile7916b.ts.net`) to `ubuntu@134.98.150.83` (DB backup at `/home/ubuntu/data.db.bak-20261222`). Startup log: `API key task attribution backfill: backfilled=0 unknown=37 already_tagged=0` (3 `givenById != ''` `task_*` rows skipped; 37 overlapping `Gemini`/`Tasker` window rows left untagged rather than guessing). Live MCP smoke test (`task_qePeQ5erQEY`) stored `createdByKeyId=e0aryc7a1fjy4rk` + `createdByKeyName=Antigravity Chocomel` with no secret/prefix exposed, verified via `get_task` and SQLite, then soft-deleted. Public & local HTTP returned `200`.
+
 ## Immediate Next Step
-1. Add `https://tasker.taile7916b.ts.net` OAuth redirect URIs in Google Cloud Console and Microsoft Entra ID.
-2. Confirm deleting the 5 leftover untracked Docker files (`tasker/.dockerignore`, `deploy/Dockerfile`, `deploy/docker-compose.yml`, `deploy/Caddyfile.container.template`, `deploy/docker-rollout.md`).
+1. Confirm GitHub Actions CI run (`main`) finishes green and publishes signed Android APK + Windows x64 release artifacts (and refresh local `dist/Tasker-Windows-x64` if desired once `Tasker.exe` is closed).
+2. Add `https://tasker.taile7916b.ts.net` OAuth redirect URIs in Google Cloud Console and Microsoft Entra ID, and confirm deleting the 5 leftover untracked Docker files.

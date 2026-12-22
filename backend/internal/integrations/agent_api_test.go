@@ -99,7 +99,7 @@ func TestMultiAccountGoogleAndAgentMCP(t *testing.T) {
 	}
 
 	title := "Assigned by Bob"
-	if _, err := svc.createUserTask(user.Id, taskWriteInput{Title: &title}, giver); err != nil {
+	if _, err := svc.createUserTask(user.Id, taskWriteInput{Title: &title}, giver, nil); err != nil {
 		t.Fatalf("taskgiver createUserTask failed: %v", err)
 	}
 	giverTasks, err := app.FindRecordsByFilter(
@@ -282,5 +282,234 @@ func TestAgentAPIAndMCPHTTP_EndToEnd(t *testing.T) {
 	afterRev := doJSON(http.MethodGet, "/api/v1/tasks", "Bearer "+apiKey, nil)
 	if afterRev.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401 after key revoke, got %d", afterRev.Code)
+	}
+}
+
+func TestAPIKeyAttributionAndBackfill(t *testing.T) {
+	app, err := tests.NewTestApp()
+	if err != nil {
+		t.Fatalf("NewTestApp failed: %v", err)
+	}
+	defer app.Cleanup()
+
+	if err := schema.EnsureSchema(app); err != nil {
+		t.Fatalf("EnsureSchema failed: %v", err)
+	}
+
+	usersCol, err := app.FindCollectionByNameOrId("users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := core.NewRecord(usersCol)
+	user.SetEmail("attr@example.com")
+	user.SetPassword("StrongPass123!")
+	user.Set("displayName", "Attr Owner")
+	user.Set("role", "user")
+	if err := app.Save(user); err != nil {
+		t.Fatal(err)
+	}
+	userAuthToken, err := user.NewAuthToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	key, _ := crypto.ParseKey("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+	svc := &Service{
+		App:       app,
+		PublicURL: "https://tasker.example.ts.net",
+		EncKey:    key,
+		Extractor: &llm.HeuristicExtractor{},
+	}
+
+	router, err := apis.NewRouter(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	se := &core.ServeEvent{App: app, Router: router}
+	svc.RegisterRoutes(se)
+	handler, err := router.BuildMux()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	doJSON := func(method, path, auth string, body any) *httptest.ResponseRecorder {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req := httptest.NewRequest(method, path, &buf)
+		req.Header.Set("Content-Type", "application/json")
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Create write API key "muse"
+	keyRes := doJSON(http.MethodPost, "/api/v1/keys", userAuthToken, map[string]string{
+		"name":  "muse",
+		"scope": "write",
+	})
+	if keyRes.Code != http.StatusCreated {
+		t.Fatalf("POST /api/v1/keys status=%d body=%s", keyRes.Code, keyRes.Body.String())
+	}
+	var keyBody map[string]any
+	_ = json.Unmarshal(keyRes.Body.Bytes(), &keyBody)
+	museKey := keyBody["apiKey"].(string)
+	museKeyID := keyBody["id"].(string)
+
+	// 1. REST POST /api/v1/tasks stores key attribution and never exposes raw key/hash/prefix
+	restRes := doJSON(http.MethodPost, "/api/v1/tasks", "Bearer "+museKey, map[string]any{
+		"title": "Created via REST",
+	})
+	if restRes.Code != http.StatusCreated {
+		t.Fatalf("REST create failed: %d %s", restRes.Code, restRes.Body.String())
+	}
+	if strings.Contains(restRes.Body.String(), museKey) || strings.Contains(restRes.Body.String(), museKey[:12]) {
+		t.Fatalf("REST response leaked secret or prefix: %s", restRes.Body.String())
+	}
+	var restTask map[string]any
+	_ = json.Unmarshal(restRes.Body.Bytes(), &restTask)
+	if restTask["createdByKeyName"] != "muse" {
+		t.Fatalf("expected createdByKeyName=muse on REST task, got %+v", restTask)
+	}
+
+	// 2. MCP POST /api/mcp/k/{key} create_task stores key attribution and never leaks key
+	mcpRes := doJSON(http.MethodPost, "/api/mcp/k/"+museKey, "", map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{
+			"name":      "create_task",
+			"arguments": map[string]any{"title": "Created via MCP"},
+		},
+	})
+	if mcpRes.Code != http.StatusOK {
+		t.Fatalf("MCP create failed: %d %s", mcpRes.Code, mcpRes.Body.String())
+	}
+	var mcpPayload struct {
+		Result struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(mcpRes.Body.Bytes(), &mcpPayload); err != nil || len(mcpPayload.Result.Content) == 0 {
+		t.Fatalf("unexpected MCP response: %s", mcpRes.Body.String())
+	}
+	var mcpTask map[string]any
+	if err := json.Unmarshal([]byte(mcpPayload.Result.Content[0].Text), &mcpTask); err != nil {
+		t.Fatalf("failed to parse MCP task text: %v (%s)", err, mcpPayload.Result.Content[0].Text)
+	}
+	if mcpTask["createdByKeyName"] != "muse" {
+		t.Fatalf("expected createdByKeyName=muse on MCP task, got %+v", mcpTask)
+	}
+	if strings.Contains(mcpRes.Body.String(), museKey) || strings.Contains(mcpRes.Body.String(), museKey[:12]) {
+		t.Fatalf("MCP response leaked secret or prefix: %s", mcpRes.Body.String())
+	}
+
+	// 2b. MCP POST /api/mcp with Authorization Bearer header also stores key attribution
+	mcpBearerRes := doJSON(http.MethodPost, "/api/mcp", "Bearer "+museKey, map[string]any{
+		"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+		"params": map[string]any{
+			"name":      "create_task",
+			"arguments": map[string]any{"title": "Created via Bearer MCP"},
+		},
+	})
+	if mcpBearerRes.Code != http.StatusOK || !strings.Contains(mcpBearerRes.Body.String(), `\"createdByKeyName\": \"muse\"`) {
+		t.Fatalf("Bearer MCP create failed: %d %s", mcpBearerRes.Code, mcpBearerRes.Body.String())
+	}
+
+	// Verify DB record stores createdByKeyId + createdByKeyName
+	restRec, err := svc.findUserTask(user.Id, restTask["id"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restRec.GetString("createdByKeyId") != museKeyID || restRec.GetString("createdByKeyName") != "muse" {
+		t.Fatalf("expected createdByKeyId=%s createdByKeyName=muse, got id=%q name=%q",
+			museKeyID, restRec.GetString("createdByKeyId"), restRec.GetString("createdByKeyName"))
+	}
+
+	// 3. Backfill test:
+	// - Legacy API task created when only "muse" existed -> deterministic backfill
+	// - Legacy UI task (UUID clientId) -> untouched
+	// - Second overlapping write key added; legacy API task created after both exist -> left unknown
+	tasksCol, _ := app.FindCollectionByNameOrId("tasks")
+	tDeterminable := core.NewRecord(tasksCol)
+	tDeterminable.Set("user", user.Id)
+	tDeterminable.Set("clientId", "task_legacy_1")
+	tDeterminable.Set("title", "Legacy API task 1")
+	tDeterminable.Set("categoryId", "all")
+	tDeterminable.Set("baseImportance", 2)
+	tDeterminable.Set("effectiveImportance", 2)
+	tDeterminable.Set("status", "pending")
+	tDeterminable.Set("clientCreatedAt", time.Now().UTC().Format(time.RFC3339))
+	tDeterminable.Set("clientUpdatedAt", time.Now().UTC().Format(time.RFC3339))
+	if err := app.Save(tDeterminable); err != nil {
+		t.Fatal(err)
+	}
+
+	tUITask := core.NewRecord(tasksCol)
+	tUITask.Set("user", user.Id)
+	tUITask.Set("clientId", "550e8400-e29b-41d4-a716-446655440000")
+	tUITask.Set("title", "Manual UI task")
+	tUITask.Set("categoryId", "all")
+	tUITask.Set("baseImportance", 1)
+	tUITask.Set("effectiveImportance", 1)
+	tUITask.Set("status", "pending")
+	tUITask.Set("clientCreatedAt", time.Now().UTC().Format(time.RFC3339))
+	tUITask.Set("clientUpdatedAt", time.Now().UTC().Format(time.RFC3339))
+	if err := app.Save(tUITask); err != nil {
+		t.Fatal(err)
+	}
+
+	report1, err := BackfillTaskAPIKeyAttribution(app)
+	if err != nil {
+		t.Fatalf("backfill 1 failed: %v", err)
+	}
+	if report1.Backfilled != 1 || report1.Unknown != 0 || report1.AlreadyTagged != 3 {
+		t.Fatalf("unexpected report1: %+v", report1)
+	}
+	refetched1, _ := app.FindRecordById("tasks", tDeterminable.Id)
+	if refetched1.GetString("createdByKeyName") != "muse" || refetched1.GetString("createdByKeyId") != museKeyID {
+		t.Fatalf("expected legacy task backfilled to muse, got id=%q name=%q",
+			refetched1.GetString("createdByKeyId"), refetched1.GetString("createdByKeyName"))
+	}
+
+	// Now create and use a second write key -> new legacy untagged task cannot be disambiguated
+	key2Res := doJSON(http.MethodPost, "/api/v1/keys", userAuthToken, map[string]string{
+		"name":  "antigravity",
+		"scope": "write",
+	})
+	var key2Body map[string]any
+	_ = json.Unmarshal(key2Res.Body.Bytes(), &key2Body)
+	agKey := key2Body["apiKey"].(string)
+	_ = doJSON(http.MethodGet, "/api/v1/tasks", "Bearer "+agKey, nil)
+	_ = doJSON(http.MethodGet, "/api/v1/tasks", "Bearer "+museKey, nil)
+
+	tAmbiguous := core.NewRecord(tasksCol)
+	tAmbiguous.Set("user", user.Id)
+	tAmbiguous.Set("clientId", "task_legacy_ambiguous")
+	tAmbiguous.Set("title", "Ambiguous legacy API task")
+	tAmbiguous.Set("categoryId", "all")
+	tAmbiguous.Set("baseImportance", 2)
+	tAmbiguous.Set("effectiveImportance", 2)
+	tAmbiguous.Set("status", "pending")
+	tAmbiguous.Set("clientCreatedAt", time.Now().UTC().Format(time.RFC3339))
+	tAmbiguous.Set("clientUpdatedAt", time.Now().UTC().Format(time.RFC3339))
+	if err := app.Save(tAmbiguous); err != nil {
+		t.Fatal(err)
+	}
+
+	report2, err := BackfillTaskAPIKeyAttribution(app)
+	if err != nil {
+		t.Fatalf("backfill 2 failed: %v", err)
+	}
+	if report2.Backfilled != 0 || report2.Unknown != 1 || report2.AlreadyTagged != 4 {
+		t.Fatalf("unexpected report2: %+v", report2)
+	}
+	refetchedAmb, _ := app.FindRecordById("tasks", tAmbiguous.Id)
+	if refetchedAmb.GetString("createdByKeyName") != "" || refetchedAmb.GetString("createdByKeyId") != "" {
+		t.Fatalf("expected ambiguous task left untagged, got name=%q", refetchedAmb.GetString("createdByKeyName"))
 	}
 }

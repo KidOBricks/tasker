@@ -250,6 +250,28 @@ class $LocalTasksTable extends LocalTasks
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _createdByKeyIdMeta = const VerificationMeta(
+    'createdByKeyId',
+  );
+  @override
+  late final GeneratedColumn<String> createdByKeyId = GeneratedColumn<String>(
+    'created_by_key_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdByKeyNameMeta = const VerificationMeta(
+    'createdByKeyName',
+  );
+  @override
+  late final GeneratedColumn<String> createdByKeyName = GeneratedColumn<String>(
+    'created_by_key_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
   );
@@ -296,6 +318,8 @@ class $LocalTasksTable extends LocalTasks
     subtasksJson,
     givenById,
     givenByName,
+    createdByKeyId,
+    createdByKeyName,
     updatedAt,
     deletedAt,
   ];
@@ -481,6 +505,24 @@ class $LocalTasksTable extends LocalTasks
         ),
       );
     }
+    if (data.containsKey('created_by_key_id')) {
+      context.handle(
+        _createdByKeyIdMeta,
+        createdByKeyId.isAcceptableOrUnknown(
+          data['created_by_key_id']!,
+          _createdByKeyIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_by_key_name')) {
+      context.handle(
+        _createdByKeyNameMeta,
+        createdByKeyName.isAcceptableOrUnknown(
+          data['created_by_key_name']!,
+          _createdByKeyNameMeta,
+        ),
+      );
+    }
     if (data.containsKey('updated_at')) {
       context.handle(
         _updatedAtMeta,
@@ -592,6 +634,14 @@ class $LocalTasksTable extends LocalTasks
         DriftSqlType.string,
         data['${effectivePrefix}given_by_name'],
       ),
+      createdByKeyId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by_key_id'],
+      ),
+      createdByKeyName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by_key_name'],
+      ),
       updatedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
@@ -632,6 +682,8 @@ class LocalTask extends DataClass implements Insertable<LocalTask> {
   final String subtasksJson;
   final String? givenById;
   final String? givenByName;
+  final String? createdByKeyId;
+  final String? createdByKeyName;
   final DateTime updatedAt;
   final DateTime? deletedAt;
   const LocalTask({
@@ -657,6 +709,8 @@ class LocalTask extends DataClass implements Insertable<LocalTask> {
     required this.subtasksJson,
     this.givenById,
     this.givenByName,
+    this.createdByKeyId,
+    this.createdByKeyName,
     required this.updatedAt,
     this.deletedAt,
   });
@@ -706,6 +760,12 @@ class LocalTask extends DataClass implements Insertable<LocalTask> {
     }
     if (!nullToAbsent || givenByName != null) {
       map['given_by_name'] = Variable<String>(givenByName);
+    }
+    if (!nullToAbsent || createdByKeyId != null) {
+      map['created_by_key_id'] = Variable<String>(createdByKeyId);
+    }
+    if (!nullToAbsent || createdByKeyName != null) {
+      map['created_by_key_name'] = Variable<String>(createdByKeyName);
     }
     map['updated_at'] = Variable<DateTime>(updatedAt);
     if (!nullToAbsent || deletedAt != null) {
@@ -758,6 +818,12 @@ class LocalTask extends DataClass implements Insertable<LocalTask> {
       givenByName: givenByName == null && nullToAbsent
           ? const Value.absent()
           : Value(givenByName),
+      createdByKeyId: createdByKeyId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(createdByKeyId),
+      createdByKeyName: createdByKeyName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(createdByKeyName),
       updatedAt: Value(updatedAt),
       deletedAt: deletedAt == null && nullToAbsent
           ? const Value.absent()
@@ -797,6 +863,8 @@ class LocalTask extends DataClass implements Insertable<LocalTask> {
       subtasksJson: serializer.fromJson<String>(json['subtasksJson']),
       givenById: serializer.fromJson<String?>(json['givenById']),
       givenByName: serializer.fromJson<String?>(json['givenByName']),
+      createdByKeyId: serializer.fromJson<String?>(json['createdByKeyId']),
+      createdByKeyName: serializer.fromJson<String?>(json['createdByKeyName']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
     );
@@ -827,6 +895,8 @@ class LocalTask extends DataClass implements Insertable<LocalTask> {
       'subtasksJson': serializer.toJson<String>(subtasksJson),
       'givenById': serializer.toJson<String?>(givenById),
       'givenByName': serializer.toJson<String?>(givenByName),
+      'createdByKeyId': serializer.toJson<String?>(createdByKeyId),
+      'createdByKeyName': serializer.toJson<String?>(createdByKeyName),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'deletedAt': serializer.toJson<DateTime?>(deletedAt),
     };
@@ -855,6 +925,8 @@ class LocalTask extends DataClass implements Insertable<LocalTask> {
     String? subtasksJson,
     Value<String?> givenById = const Value.absent(),
     Value<String?> givenByName = const Value.absent(),
+    Value<String?> createdByKeyId = const Value.absent(),
+    Value<String?> createdByKeyName = const Value.absent(),
     DateTime? updatedAt,
     Value<DateTime?> deletedAt = const Value.absent(),
   }) => LocalTask(
@@ -884,6 +956,12 @@ class LocalTask extends DataClass implements Insertable<LocalTask> {
     subtasksJson: subtasksJson ?? this.subtasksJson,
     givenById: givenById.present ? givenById.value : this.givenById,
     givenByName: givenByName.present ? givenByName.value : this.givenByName,
+    createdByKeyId: createdByKeyId.present
+        ? createdByKeyId.value
+        : this.createdByKeyId,
+    createdByKeyName: createdByKeyName.present
+        ? createdByKeyName.value
+        : this.createdByKeyName,
     updatedAt: updatedAt ?? this.updatedAt,
     deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
   );
@@ -935,6 +1013,12 @@ class LocalTask extends DataClass implements Insertable<LocalTask> {
       givenByName: data.givenByName.present
           ? data.givenByName.value
           : this.givenByName,
+      createdByKeyId: data.createdByKeyId.present
+          ? data.createdByKeyId.value
+          : this.createdByKeyId,
+      createdByKeyName: data.createdByKeyName.present
+          ? data.createdByKeyName.value
+          : this.createdByKeyName,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
     );
@@ -965,6 +1049,8 @@ class LocalTask extends DataClass implements Insertable<LocalTask> {
           ..write('subtasksJson: $subtasksJson, ')
           ..write('givenById: $givenById, ')
           ..write('givenByName: $givenByName, ')
+          ..write('createdByKeyId: $createdByKeyId, ')
+          ..write('createdByKeyName: $createdByKeyName, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt')
           ..write(')'))
@@ -995,6 +1081,8 @@ class LocalTask extends DataClass implements Insertable<LocalTask> {
     subtasksJson,
     givenById,
     givenByName,
+    createdByKeyId,
+    createdByKeyName,
     updatedAt,
     deletedAt,
   ]);
@@ -1024,6 +1112,8 @@ class LocalTask extends DataClass implements Insertable<LocalTask> {
           other.subtasksJson == this.subtasksJson &&
           other.givenById == this.givenById &&
           other.givenByName == this.givenByName &&
+          other.createdByKeyId == this.createdByKeyId &&
+          other.createdByKeyName == this.createdByKeyName &&
           other.updatedAt == this.updatedAt &&
           other.deletedAt == this.deletedAt);
 }
@@ -1051,6 +1141,8 @@ class LocalTasksCompanion extends UpdateCompanion<LocalTask> {
   final Value<String> subtasksJson;
   final Value<String?> givenById;
   final Value<String?> givenByName;
+  final Value<String?> createdByKeyId;
+  final Value<String?> createdByKeyName;
   final Value<DateTime> updatedAt;
   final Value<DateTime?> deletedAt;
   final Value<int> rowid;
@@ -1077,6 +1169,8 @@ class LocalTasksCompanion extends UpdateCompanion<LocalTask> {
     this.subtasksJson = const Value.absent(),
     this.givenById = const Value.absent(),
     this.givenByName = const Value.absent(),
+    this.createdByKeyId = const Value.absent(),
+    this.createdByKeyName = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -1104,6 +1198,8 @@ class LocalTasksCompanion extends UpdateCompanion<LocalTask> {
     this.subtasksJson = const Value.absent(),
     this.givenById = const Value.absent(),
     this.givenByName = const Value.absent(),
+    this.createdByKeyId = const Value.absent(),
+    this.createdByKeyName = const Value.absent(),
     required DateTime updatedAt,
     this.deletedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -1135,6 +1231,8 @@ class LocalTasksCompanion extends UpdateCompanion<LocalTask> {
     Expression<String>? subtasksJson,
     Expression<String>? givenById,
     Expression<String>? givenByName,
+    Expression<String>? createdByKeyId,
+    Expression<String>? createdByKeyName,
     Expression<DateTime>? updatedAt,
     Expression<DateTime>? deletedAt,
     Expression<int>? rowid,
@@ -1164,6 +1262,8 @@ class LocalTasksCompanion extends UpdateCompanion<LocalTask> {
       if (subtasksJson != null) 'subtasks_json': subtasksJson,
       if (givenById != null) 'given_by_id': givenById,
       if (givenByName != null) 'given_by_name': givenByName,
+      if (createdByKeyId != null) 'created_by_key_id': createdByKeyId,
+      if (createdByKeyName != null) 'created_by_key_name': createdByKeyName,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
       if (rowid != null) 'rowid': rowid,
@@ -1193,6 +1293,8 @@ class LocalTasksCompanion extends UpdateCompanion<LocalTask> {
     Value<String>? subtasksJson,
     Value<String?>? givenById,
     Value<String?>? givenByName,
+    Value<String?>? createdByKeyId,
+    Value<String?>? createdByKeyName,
     Value<DateTime>? updatedAt,
     Value<DateTime?>? deletedAt,
     Value<int>? rowid,
@@ -1220,6 +1322,8 @@ class LocalTasksCompanion extends UpdateCompanion<LocalTask> {
       subtasksJson: subtasksJson ?? this.subtasksJson,
       givenById: givenById ?? this.givenById,
       givenByName: givenByName ?? this.givenByName,
+      createdByKeyId: createdByKeyId ?? this.createdByKeyId,
+      createdByKeyName: createdByKeyName ?? this.createdByKeyName,
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
       rowid: rowid ?? this.rowid,
@@ -1297,6 +1401,12 @@ class LocalTasksCompanion extends UpdateCompanion<LocalTask> {
     if (givenByName.present) {
       map['given_by_name'] = Variable<String>(givenByName.value);
     }
+    if (createdByKeyId.present) {
+      map['created_by_key_id'] = Variable<String>(createdByKeyId.value);
+    }
+    if (createdByKeyName.present) {
+      map['created_by_key_name'] = Variable<String>(createdByKeyName.value);
+    }
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
@@ -1334,6 +1444,8 @@ class LocalTasksCompanion extends UpdateCompanion<LocalTask> {
           ..write('subtasksJson: $subtasksJson, ')
           ..write('givenById: $givenById, ')
           ..write('givenByName: $givenByName, ')
+          ..write('createdByKeyId: $createdByKeyId, ')
+          ..write('createdByKeyName: $createdByKeyName, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
           ..write('rowid: $rowid')
@@ -5559,6 +5671,8 @@ typedef $$LocalTasksTableCreateCompanionBuilder = LocalTasksCompanion Function({
   Value<String> subtasksJson,
   Value<String?> givenById,
   Value<String?> givenByName,
+  Value<String?> createdByKeyId,
+  Value<String?> createdByKeyName,
   required DateTime updatedAt,
   Value<DateTime?> deletedAt,
   Value<int> rowid,
@@ -5586,6 +5700,8 @@ typedef $$LocalTasksTableUpdateCompanionBuilder = LocalTasksCompanion Function({
   Value<String> subtasksJson,
   Value<String?> givenById,
   Value<String?> givenByName,
+  Value<String?> createdByKeyId,
+  Value<String?> createdByKeyName,
   Value<DateTime> updatedAt,
   Value<DateTime?> deletedAt,
   Value<int> rowid,
@@ -5707,6 +5823,16 @@ class $$LocalTasksTableFilterComposer
 
   ColumnFilters<String> get givenByName => $composableBuilder(
     column: $table.givenByName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdByKeyId => $composableBuilder(
+    column: $table.createdByKeyId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdByKeyName => $composableBuilder(
+    column: $table.createdByKeyName,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5840,6 +5966,16 @@ class $$LocalTasksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get createdByKeyId => $composableBuilder(
+    column: $table.createdByKeyId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdByKeyName => $composableBuilder(
+    column: $table.createdByKeyName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
@@ -5950,6 +6086,16 @@ class $$LocalTasksTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get createdByKeyId => $composableBuilder(
+    column: $table.createdByKeyId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get createdByKeyName => $composableBuilder(
+    column: $table.createdByKeyName,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 
@@ -6010,6 +6156,8 @@ class $$LocalTasksTableTableManager
                 Value<String> subtasksJson = const Value.absent(),
                 Value<String?> givenById = const Value.absent(),
                 Value<String?> givenByName = const Value.absent(),
+                Value<String?> createdByKeyId = const Value.absent(),
+                Value<String?> createdByKeyName = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<DateTime?> deletedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -6036,6 +6184,8 @@ class $$LocalTasksTableTableManager
                 subtasksJson: subtasksJson,
                 givenById: givenById,
                 givenByName: givenByName,
+                createdByKeyId: createdByKeyId,
+                createdByKeyName: createdByKeyName,
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
                 rowid: rowid,
@@ -6064,6 +6214,8 @@ class $$LocalTasksTableTableManager
                 Value<String> subtasksJson = const Value.absent(),
                 Value<String?> givenById = const Value.absent(),
                 Value<String?> givenByName = const Value.absent(),
+                Value<String?> createdByKeyId = const Value.absent(),
+                Value<String?> createdByKeyName = const Value.absent(),
                 required DateTime updatedAt,
                 Value<DateTime?> deletedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -6090,6 +6242,8 @@ class $$LocalTasksTableTableManager
                 subtasksJson: subtasksJson,
                 givenById: givenById,
                 givenByName: givenByName,
+                createdByKeyId: createdByKeyId,
+                createdByKeyName: createdByKeyName,
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
                 rowid: rowid,

@@ -186,6 +186,29 @@ class _TaskItemTileState extends State<TaskItemTile> {
                                 style: const TextStyle(fontSize: 11, color: AppColors.primary, fontWeight: FontWeight.w500),
                               ),
                             ),
+                          if (task.createdByKeyName != null && task.createdByKeyName!.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: AppColors.primary.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.vpn_key_outlined, size: 11, color: AppColors.primary),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'via ${task.createdByKeyName}',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.primary,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           if (task.hasSubtasks)
                             InkWell(
                               borderRadius: BorderRadius.circular(6),

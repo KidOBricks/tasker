@@ -215,6 +215,7 @@ func taskRecordToMap(r *core.Record) map[string]any {
 		"status":              r.GetString("status"),
 		"isOverdue":           r.GetBool("isOverdue"),
 		"givenByName":         r.GetString("givenByName"),
+		"createdByKeyName":    r.GetString("createdByKeyName"),
 		"subtasks":            r.Get("subtasks"),
 		"createdAt":           r.GetString("clientCreatedAt"),
 		"updatedAt":           r.GetString("clientUpdatedAt"),
@@ -268,7 +269,7 @@ type taskWriteInput struct {
 	Status      *string `json:"status"`
 }
 
-func (s *Service) createUserTask(userID string, in taskWriteInput, giver *core.Record) (map[string]any, error) {
+func (s *Service) createUserTask(userID string, in taskWriteInput, giver *core.Record, apiKey *core.Record) (map[string]any, error) {
 	title := ""
 	if in.Title != nil {
 		title = strings.TrimSpace(*in.Title)
@@ -328,6 +329,10 @@ func (s *Service) createUserTask(userID string, in taskWriteInput, giver *core.R
 	if giver != nil {
 		rec.Set("givenById", giver.Id)
 		rec.Set("givenByName", giver.GetString("name"))
+	}
+	if apiKey != nil {
+		rec.Set("createdByKeyId", apiKey.Id)
+		rec.Set("createdByKeyName", apiKey.GetString("name"))
 	}
 	if err := s.App.Save(rec); err != nil {
 		return nil, err
@@ -456,7 +461,7 @@ func (s *Service) handleAPICreateTask(e *core.RequestEvent) error {
 	if err := e.BindBody(&in); err != nil {
 		return e.BadRequestError("invalid body", err)
 	}
-	created, err := s.createUserTask(auth.UserID, in, nil)
+	created, err := s.createUserTask(auth.UserID, in, nil, auth.KeyRec)
 	if err != nil {
 		return e.BadRequestError(err.Error(), err)
 	}
@@ -856,7 +861,7 @@ func (s *Service) callOwnerMCPTool(auth *apiKeyAuth, name string, rawArgs json.R
 		if err := json.Unmarshal(rawArgs, &in); err != nil {
 			return nil, err
 		}
-		return s.createUserTask(auth.UserID, in, nil)
+		return s.createUserTask(auth.UserID, in, nil, auth.KeyRec)
 
 	case "update_task":
 		if auth.Scope != "write" {
@@ -979,7 +984,7 @@ func (s *Service) handleTaskgiverMCP(e *core.RequestEvent) error {
 			if err := json.Unmarshal(params.Arguments, &in); err != nil {
 				return mcpError(e, req.ID, -32602, "invalid arguments")
 			}
-			created, err := s.createUserTask(ownerID, in, giver)
+			created, err := s.createUserTask(ownerID, in, giver, nil)
 			if err != nil {
 				return mcpResult(e, req.ID, map[string]any{
 					"isError": true,
@@ -1019,4 +1024,139 @@ func (s *Service) handleTaskgiverMCP(e *core.RequestEvent) error {
 	default:
 		return mcpError(e, req.ID, -32601, "method not found: "+req.Method)
 	}
+}
+
+// BackfillReport summarizes retroactive API key attribution on existing tasks.
+type BackfillReport struct {
+	AlreadyTagged int `json:"alreadyTagged"`
+	Backfilled    int `json:"backfilled"`
+	Unknown       int `json:"unknown"`
+}
+
+func parseTaskerTimestamp(raw string) time.Time {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return time.Time{}
+	}
+	for _, layout := range []string{
+		time.RFC3339Nano,
+		time.RFC3339,
+		"2006-01-02 15:04:05.000Z",
+		"2006-01-02 15:04:05Z",
+		"2006-01-02 15:04:05",
+	} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t.UTC()
+		}
+	}
+	return time.Time{}
+}
+
+// BackfillTaskAPIKeyAttribution deterministically assigns createdByKeyId and
+// createdByKeyName on legacy API-created tasks ("task_*") when exactly one
+// write-scoped API key could have created the task. Ambiguous tasks are left
+// untagged rather than guessing.
+func BackfillTaskAPIKeyAttribution(app core.App) (BackfillReport, error) {
+	var report BackfillReport
+	tasks, err := app.FindAllRecords("tasks")
+	if err != nil {
+		return report, err
+	}
+
+	keysByUser := map[string][]*core.Record{}
+	for _, t := range tasks {
+		if strings.TrimSpace(t.GetString("givenById")) != "" {
+			continue
+		}
+		if !strings.HasPrefix(t.GetString("clientId"), "task_") {
+			continue
+		}
+		if strings.TrimSpace(t.GetString("createdByKeyId")) != "" ||
+			strings.TrimSpace(t.GetString("createdByKeyName")) != "" {
+			report.AlreadyTagged++
+			continue
+		}
+
+		uid := t.GetString("user")
+		keys, cached := keysByUser[uid]
+		if !cached {
+			keys, err = app.FindRecordsByFilter(
+				"api_keys",
+				"user = {:uid}",
+				"created",
+				200,
+				0,
+				map[string]any{"uid": uid},
+			)
+			if err != nil {
+				return report, err
+			}
+			keysByUser[uid] = keys
+		}
+
+		taskTime := t.GetDateTime("created").Time().UTC()
+		clientTime := parseTaskerTimestamp(t.GetString("clientCreatedAt"))
+		usedClientPrecision := false
+		if taskTime.IsZero() {
+			taskTime = clientTime
+			usedClientPrecision = true
+		} else if !clientTime.IsZero() && taskTime.Sub(clientTime) > 5*time.Second {
+			taskTime = clientTime
+			usedClientPrecision = true
+		}
+		if taskTime.IsZero() {
+			report.Unknown++
+			continue
+		}
+
+		anyWriteKeyUsed := false
+		for _, k := range keys {
+			if k.GetString("scope") == "write" && strings.TrimSpace(k.GetString("lastUsedAt")) != "" {
+				anyWriteKeyUsed = true
+				break
+			}
+		}
+
+		var candidates []*core.Record
+		for _, k := range keys {
+			if k.GetString("scope") != "write" {
+				continue
+			}
+			keyCreated := k.GetDateTime("created").Time().UTC()
+			if !keyCreated.IsZero() {
+				cutoff := taskTime
+				if usedClientPrecision {
+					cutoff = cutoff.Add(time.Second)
+				}
+				if keyCreated.After(cutoff) {
+					continue
+				}
+			}
+			if rev := parseTaskerTimestamp(k.GetString("revokedAt")); !rev.IsZero() && rev.Before(taskTime) {
+				continue
+			}
+			if anyWriteKeyUsed {
+				lastUsed := parseTaskerTimestamp(k.GetString("lastUsedAt"))
+				if lastUsed.IsZero() || lastUsed.Before(taskTime.Add(-2*time.Second)) {
+					continue
+				}
+			}
+			candidates = append(candidates, k)
+		}
+
+		if len(candidates) != 1 {
+			report.Unknown++
+			continue
+		}
+
+		chosen := candidates[0]
+		t.Set("createdByKeyId", chosen.Id)
+		t.Set("createdByKeyName", chosen.GetString("name"))
+		if err := app.Save(t); err != nil {
+			return report, err
+		}
+		report.Backfilled++
+	}
+
+	return report, nil
 }

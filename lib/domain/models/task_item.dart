@@ -103,6 +103,8 @@ class TaskItem {
   final List<SubtaskItem> subtasks;
   final String? givenById;
   final String? givenByName;
+  final String? createdByKeyId;
+  final String? createdByKeyName;
 
   const TaskItem({
     required this.id,
@@ -126,6 +128,8 @@ class TaskItem {
     this.subtasks = const [],
     this.givenById,
     this.givenByName,
+    this.createdByKeyId,
+    this.createdByKeyName,
   });
 
   bool get isInProgress => status == TaskStatus.inProgress;
@@ -189,6 +193,8 @@ class TaskItem {
     List<SubtaskItem>? subtasks,
     String? givenById,
     String? givenByName,
+    String? createdByKeyId,
+    String? createdByKeyName,
   }) {
     return TaskItem(
       id: id ?? this.id,
@@ -212,6 +218,8 @@ class TaskItem {
       subtasks: subtasks ?? this.subtasks,
       givenById: givenById ?? this.givenById,
       givenByName: givenByName ?? this.givenByName,
+      createdByKeyId: createdByKeyId ?? this.createdByKeyId,
+      createdByKeyName: createdByKeyName ?? this.createdByKeyName,
     );
   }
 
@@ -238,6 +246,8 @@ class TaskItem {
       'subtasks': subtasks.map((s) => s.toMap()).toList(),
       'givenById': givenById,
       'givenByName': givenByName,
+      'createdByKeyId': createdByKeyId,
+      'createdByKeyName': createdByKeyName,
     };
   }
 
@@ -273,6 +283,8 @@ class TaskItem {
       subtasks: parsedSubtasks,
       givenById: map['givenById']?.toString(),
       givenByName: map['givenByName']?.toString(),
+      createdByKeyId: map['createdByKeyId']?.toString(),
+      createdByKeyName: map['createdByKeyName']?.toString(),
     );
   }
 

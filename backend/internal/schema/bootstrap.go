@@ -245,6 +245,8 @@ func ensureTasksCollection(app core.App, usersColId string) error {
 	ensureField(col, &core.JSONField{Name: "subtasks"})
 	ensureField(col, &core.TextField{Name: "givenById", Max: 120})
 	ensureField(col, &core.TextField{Name: "givenByName", Max: 120})
+	ensureField(col, &core.TextField{Name: "createdByKeyId", Max: 120})
+	ensureField(col, &core.TextField{Name: "createdByKeyName", Max: 120})
 	ensureField(col, &core.TextField{Name: "clientUpdatedAt", Max: 40})
 	ensureField(col, &core.TextField{Name: "deletedAt", Max: 40})
 	ensureAutodateFields(col)

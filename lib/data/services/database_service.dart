@@ -278,6 +278,8 @@ class DatabaseService {
           'subtasks': payload['subtasks'] ?? const [],
           'givenById': payload['givenById'] ?? '',
           'givenByName': payload['givenByName'] ?? '',
+          'createdByKeyId': payload['createdByKeyId'] ?? '',
+          'createdByKeyName': payload['createdByKeyName'] ?? '',
           'clientUpdatedAt': payload['clientUpdatedAt'] ?? DateTime.now().toUtc().toIso8601String(),
           'deletedAt': payload['deletedAt'] ?? '',
         };
@@ -435,6 +437,8 @@ class DatabaseService {
         final subtasksRaw = rec.data['subtasks'];
         final givenById = _emptyToNull(rec.get<String>('givenById', ''));
         final givenByName = _emptyToNull(rec.get<String>('givenByName', ''));
+        final createdByKeyId = _emptyToNull(rec.get<String>('createdByKeyId', ''));
+        final createdByKeyName = _emptyToNull(rec.get<String>('createdByKeyName', ''));
         final title = rec.get<String>('title', '');
         final status = rec.get<String>('status', 'pending');
 
@@ -462,6 +466,8 @@ class DatabaseService {
                 subtasksJson: Value(json.encode(subtasksRaw is List ? subtasksRaw : const [])),
                 givenById: Value(givenById),
                 givenByName: Value(givenByName),
+                createdByKeyId: Value(createdByKeyId),
+                createdByKeyName: Value(createdByKeyName),
                 updatedAt: remoteUpdated,
                 deletedAt: Value(delStr.isNotEmpty ? DateTime.tryParse(delStr) : null),
               ),

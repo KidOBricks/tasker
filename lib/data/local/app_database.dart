@@ -26,6 +26,8 @@ class LocalTasks extends Table {
   TextColumn get subtasksJson => text().withDefault(const Constant('[]'))();
   TextColumn get givenById => text().nullable()();
   TextColumn get givenByName => text().nullable()();
+  TextColumn get createdByKeyId => text().nullable()();
+  TextColumn get createdByKeyName => text().nullable()();
   DateTimeColumn get updatedAt => dateTime()();
   DateTimeColumn get deletedAt => dateTime().nullable()();
 
@@ -159,7 +161,7 @@ class AppDatabase extends _$AppDatabase {
         );
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -168,6 +170,10 @@ class AppDatabase extends _$AppDatabase {
             await m.addColumn(localTasks, localTasks.subtasksJson);
             await m.addColumn(localTasks, localTasks.givenById);
             await m.addColumn(localTasks, localTasks.givenByName);
+          }
+          if (from < 3) {
+            await m.addColumn(localTasks, localTasks.createdByKeyId);
+            await m.addColumn(localTasks, localTasks.createdByKeyName);
           }
         },
       );

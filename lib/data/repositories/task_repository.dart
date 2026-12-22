@@ -170,6 +170,8 @@ class TaskRepository {
               subtasksJson: Value(json.encode(normalized.subtasks.map((s) => s.toMap()).toList())),
               givenById: Value(normalized.givenById),
               givenByName: Value(normalized.givenByName),
+              createdByKeyId: Value(normalized.createdByKeyId),
+              createdByKeyName: Value(normalized.createdByKeyName),
               updatedAt: now,
               deletedAt: const Value(null),
             ),
@@ -520,6 +522,8 @@ class TaskRepository {
         a.calendarEventId != b.calendarEventId ||
         a.givenById != b.givenById ||
         a.givenByName != b.givenByName ||
+        a.createdByKeyId != b.createdByKeyId ||
+        a.createdByKeyName != b.createdByKeyName ||
         a.dueDate?.toUtc().millisecondsSinceEpoch != b.dueDate?.toUtc().millisecondsSinceEpoch ||
         a.createdAt.toUtc().millisecondsSinceEpoch != b.createdAt.toUtc().millisecondsSinceEpoch ||
         a.completedAt?.toUtc().millisecondsSinceEpoch != b.completedAt?.toUtc().millisecondsSinceEpoch ||
@@ -581,6 +585,8 @@ class TaskRepository {
       subtasks: subtasks,
       givenById: row.givenById,
       givenByName: row.givenByName,
+      createdByKeyId: row.createdByKeyId,
+      createdByKeyName: row.createdByKeyName,
     );
   }
 

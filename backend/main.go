@@ -21,6 +21,16 @@ func main() {
 		if err := schema.EnsureSchema(app); err != nil {
 			return err
 		}
+		if report, err := integrations.BackfillTaskAPIKeyAttribution(app); err != nil {
+			log.Printf("API key task attribution backfill error: %v", err)
+		} else if report.Backfilled > 0 || report.Unknown > 0 {
+			log.Printf(
+				"API key task attribution backfill: backfilled=%d unknown=%d already_tagged=%d",
+				report.Backfilled,
+				report.Unknown,
+				report.AlreadyTagged,
+			)
+		}
 
 		svc, err := integrations.NewServiceFromEnv(app)
 		if err != nil {
